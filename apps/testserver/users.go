@@ -1,12 +1,19 @@
 package main
 
 import (
+	"context"
+	"log"
 	"net/http"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
-const maxUsers = 100_000
+const (
+	maxUsers          = 100_000
+	userSummaryEvery  = 5 * time.Second
+	userSummaryLatest = 3
+)
 
 type user struct {
 	ID    int64  `json:"id"`
@@ -45,4 +52,23 @@ func (s *userStore) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, dataResponse{Data: u})
+}
+
+func (s *userStore) logSummary(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	last := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			total, latest := s.byEmail.Latest(userSummaryLatest)
+			if total == last {
+				continue
+			}
+			log.Printf("users: total=%d (%+d), latest: %s", total, total-last, strings.Join(latest, ", "))
+			last = total
+		}
+	}
 }
