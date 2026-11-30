@@ -1,6 +1,9 @@
 package main
 
-import "sync"
+import (
+	"slices"
+	"sync"
+)
 
 type boundedMap[K comparable, V any] struct {
 	mu    sync.Mutex
@@ -72,4 +75,17 @@ func (m *boundedMap[K, V]) Len() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.items)
+}
+
+func (m *boundedMap[K, V]) Latest(n int) (int, []K) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	latest := make([]K, 0, n)
+	for i := 1; i <= m.count && len(latest) < n; i++ {
+		key := m.order[(m.next-i+len(m.order))%len(m.order)]
+		if _, ok := m.items[key]; ok && !slices.Contains(latest, key) {
+			latest = append(latest, key)
+		}
+	}
+	return len(m.items), latest
 }

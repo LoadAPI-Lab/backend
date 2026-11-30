@@ -12,7 +12,7 @@ import (
 
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	server := httptest.NewServer(newHandler(newTraffic(0, 0)))
+	server := httptest.NewServer(newHandler(newTraffic(0, 0), newUserStore()))
 	t.Cleanup(server.Close)
 	return server
 }
