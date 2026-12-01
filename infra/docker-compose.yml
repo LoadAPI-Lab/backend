@@ -119,6 +119,33 @@ services:
     ports:
       - "127.0.0.1:${TESTSERVER_PORT:-8080}:8080"
 
+  k6:
+    profiles: [ bench ]
+    image: grafana/k6:${K6_VERSION:-2.3.0}
+    user: "${BENCH_UID:-1000}:${BENCH_GID:-1000}"
+    entrypoint: [ "sleep", "infinity" ]
+    restart: "no"
+    volumes:
+      - ../bench/k6:/scripts:ro
+      - ../bench/results:/results
+    depends_on:
+      - testserver
+
+  vegeta:
+    profiles: [ bench ]
+    image: loadapi-vegeta:${VEGETA_VERSION:-12.13.0}
+    build:
+      context: ../bench/vegeta
+      args:
+        VEGETA_VERSION: ${VEGETA_VERSION:-12.13.0}
+    user: "${BENCH_UID:-1000}:${BENCH_GID:-1000}"
+    entrypoint: [ "sleep", "infinity" ]
+    restart: "no"
+    volumes:
+      - ../bench/results:/results
+    depends_on:
+      - testserver
+
 volumes:
   redis-data:
   rabbitmq-data:
