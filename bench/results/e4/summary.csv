@@ -1,0 +1,4 @@
+workers,server.windowRps,windowRps / (workers * 1000),totalRequests,errors,lateCount,max serviceTimeMs p99,rabbitmqCpuSeconds,redisCpuSeconds
+1,999.983,1,60000,0,0,11.109,5.361,0.713
+2,2000,1,120000,0,0,11.242,6.369,0.663
+3,3000,1,180000,0,0,11.274,6.49,0.672
