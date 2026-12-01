@@ -1,0 +1,43 @@
+x-generator-env: &generator-env
+  GOMEMLIMIT: ${BENCH_GOMEMLIMIT:-900MiB}
+
+x-generator-limits: &generator-limits
+  cpuset: ${BENCH_GENERATOR_CPUS:-2}
+  mem_limit: ${BENCH_GENERATOR_MEM:-1g}
+  memswap_limit: ${BENCH_GENERATOR_MEM:-1g}
+
+x-infra-limits: &infra-limits
+  cpuset: ${BENCH_INFRA_CPUS:-0-1}
+
+services:
+  worker:
+    <<: *generator-limits
+    environment:
+      <<: *generator-env
+      MAX_WORKERS: ${MAX_WORKERS:-10000}
+      REQUEST_TIMEOUT: 10s
+
+  k6:
+    <<: *generator-limits
+    environment:
+      <<: *generator-env
+
+  vegeta:
+    <<: *generator-limits
+    environment:
+      <<: *generator-env
+
+  testserver:
+    cpuset: ${BENCH_TARGET_CPUS:-4-7}
+
+  redis:
+    <<: *infra-limits
+
+  rabbitmq:
+    <<: *infra-limits
+
+  postgres:
+    <<: *infra-limits
+
+  core:
+    <<: *infra-limits
