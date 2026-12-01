@@ -84,4 +84,35 @@ bench/scripts/run.sh --generator k6 --rate 200 --duration 10 --out e1/k6-1
 - The result is `bench/results/NAME.json`; the raw generator report is saved next to it as `NAME.<generator>.json` (Vegeta also keeps the git-ignored `NAME.bin`).
 - `latencyMs` is measured from the actual send: worker `serviceTime`, k6 `http_req_duration{expected_response:true}`, Vegeta `latencies`. The worker result also has `responseTimeMs` (from the planned send) and `lateCount`; k6 adds `droppedIterations`.
 - `cpu.attackSeconds` and `cpu.attackMsPerRequest` cover load generation only; `cpu.usageSeconds` and `cpu.msPerRequest` cover the whole run. They differ only for Vegeta, whose `vegeta report` runs after the attack; the worker and k6 aggregate inside the same process, so both pairs are equal for them.
-- `server` holds the test server counters (`totalRequests`, `perSecond`) for cross-checking the generator counts.
+- `server` holds the test server counters (`totalRequests`, `perSecond`) for cross-checking the generator counts, and `cpuUsageSeconds`, the test server container CPU from just before the load to its end (to the end of the attack for Vegeta).
+- For the worker, the per-second snapshots from Redis (`snapshot-history:<testId>`) are saved as `NAME.snapshots.jsonl`, one JSON per line. An empty list only prints a warning.
+
+## Experiments
+
+`bench/scripts/experiment.sh` runs one experiment of the methodology through `run.sh` and writes the results to `bench/results/<experiment>/`. It checks that Core is stopped and exactly one worker is running, prints the plan (runs and approximate time), then runs with a 5 s pause between runs. A failed run is reported and the rest continue; the script exits non-zero at the end if any run failed.
+
+```bash
+bench/scripts/experiment.sh e1
+bench/scripts/experiment.sh e2 [--rates "5000 6000"]
+bench/scripts/experiment.sh e3
+```
+
+| Experiment | Runs | Output |
+|---|---|---|
+| `e1` | rate 1000, 60 s, 5 repeats of worker, k6, vegeta; the order rotates every repeat (worker k6 vegeta, k6 vegeta worker, vegeta worker k6, ...) | `e1/<generator>-<repeat>` |
+| `e2` | 60 s, one run per generator for each rate 1000 2000 4000 8000; `--rates` replaces the steps, e.g. to refine between the last passing and the first failing step | `e2/<generator>-<rate>` |
+| `e3` | worker only, rate 1000, 60 s, 5 repeats for `MAX_WORKERS` 10000 and 50, test server with `STALL_EVERY=30s STALL_FOR=5s` | `e3/maxworkers-<n>-<repeat>` |
+
+For `e3` the test server is recreated with the stalls before the runs and recreated without them afterwards, also on failure or Ctrl+C. `run.sh` resets the test server right before the load, so the stalls fall on seconds 25–30 and 55–60 of each run.
+
+## Summaries
+
+`bench/scripts/summarize.py <experiment>` reads the normalized results `bench/results/<experiment>/*.json` (not the raw `*.k6.json`, `*.vegeta.json`, `*.worker.json`) and writes `summary.md` and `summary.csv` next to them. Numbers are rounded to 3 decimals.
+
+```bash
+bench/scripts/summarize.py e1
+```
+
+- `e1`: per generator, mean ± sample standard deviation over repeats of throughput, server request count, latency p50/p95/p99, error rate, CPU per request, memory peak and test server CPU; mean k6 `droppedIterations` and worker `lateCount`.
+- `e2`: one row per generator and rate with actual/target throughput, error rate, p99, CPU per request, memory, test server CPU, `lateCount`, `droppedIterations` and `passes` (`actualRps >= 0.99 * targetRps` and no errors), plus the highest passing rate per generator.
+- `e3`: per `MAX_WORKERS`, mean ± sample standard deviation of `responseTimeMs` and `latencyMs` (service time) p50/p95/p99, `lateCount`, `actualRps` and the minimum of `server.perSecond` over the run seconds, which shows whether arrivals dropped during the stalls.

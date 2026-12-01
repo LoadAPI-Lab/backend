@@ -78,19 +78,29 @@ fi
 
 curl -sSf -X POST "$testserver/admin/reset" >/dev/null || fail "cannot reset the test server at $testserver"
 
-pid=$(docker inspect -f '{{.State.Pid}}' "$container")
-cgroup_path=$(sed -n 's/^0:://p' "/proc/$pid/cgroup")
-[[ -n $cgroup_path ]] || fail "no cgroup v2 entry in /proc/$pid/cgroup"
-cgroup="/sys/fs/cgroup$cgroup_path"
-[[ -f $cgroup/memory.peak ]] || fail "$cgroup/memory.peak does not exist (cgroup v2 with Linux 5.19+ is required)"
-[[ -f $cgroup/cpu.stat ]] || fail "$cgroup/cpu.stat does not exist"
-
-cpu_usec() {
-  awk '$1 == "usage_usec" { print $2 }' "$cgroup/cpu.stat"
+cgroup_of() {
+  local pid path
+  pid=$(docker inspect -f '{{.State.Pid}}' "$1")
+  path=$(sed -n 's/^0:://p' "/proc/$pid/cgroup")
+  [[ -n $path ]] || fail "no cgroup v2 entry in /proc/$pid/cgroup"
+  [[ -f /sys/fs/cgroup$path/cpu.stat ]] || fail "/sys/fs/cgroup$path/cpu.stat does not exist"
+  echo "/sys/fs/cgroup$path"
 }
 
-cpu_before=$(cpu_usec)
+cgroup=$(cgroup_of "$container")
+[[ -f $cgroup/memory.peak ]] || fail "$cgroup/memory.peak does not exist (cgroup v2 with Linux 5.19+ is required)"
+server_container=$(dc ps -q --status running testserver)
+[[ $(wc -l <<<"$server_container") -eq 1 && -n $server_container ]] || fail "testserver container is not running"
+server_cgroup=$(cgroup_of "$server_container")
+
+cpu_usec() {
+  awk '$1 == "usage_usec" { print $2 }' "$1/cpu.stat"
+}
+
+server_cpu_before=$(cpu_usec "$server_cgroup")
+cpu_before=$(cpu_usec "$cgroup")
 cpu_attack=""
+server_cpu_after=""
 finished_at=""
 started_at=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
 
@@ -108,7 +118,8 @@ case $generator in
     dc exec -T vegeta sh -c "$attack" >"$tmp/vegeta.log" 2>&1 \
       || { cat "$tmp/vegeta.log" >&2; fail "vegeta attack failed"; }
     finished_at=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
-    cpu_attack=$(cpu_usec)
+    cpu_attack=$(cpu_usec "$cgroup")
+    server_cpu_after=$(cpu_usec "$server_cgroup")
     dc exec -T vegeta vegeta report -type=json -output="/results/$name.vegeta.json" "/results/$name.bin" >"$tmp/vegeta.log" 2>&1 \
       || { cat "$tmp/vegeta.log" >&2; fail "vegeta report failed"; }
     ;;
@@ -158,22 +169,28 @@ PY
       fi
       [[ $SECONDS -lt $deadline ]] || fail "no finished event for $test_id within $((duration + 60)) s"
     done
+    snapshots="$results/$name.snapshots.jsonl"
+    dc exec -T redis redis-cli --raw LRANGE "snapshot-history:$test_id" 0 -1 >"$tmp/snapshots" \
+      || fail "cannot read snapshot-history:$test_id from redis"
+    grep -v '^[[:space:]]*$' "$tmp/snapshots" >"$snapshots" || true
+    [[ -s $snapshots ]] || echo "run.sh: warning: snapshot-history:$test_id is empty" >&2
     ;;
 esac
 
 finished_at=${finished_at:-$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)}
-cpu_after=$(cpu_usec)
+cpu_after=$(cpu_usec "$cgroup")
+server_cpu_after=${server_cpu_after:-$(cpu_usec "$server_cgroup")}
 cpu_attack=${cpu_attack:-$cpu_after}
 memory_peak=$(cat "$cgroup/memory.peak")
 
 curl -sSf "$testserver/admin/stats" >"$tmp/stats.json" || fail "cannot read test server stats"
 
 python3 - "$generator" "$rate" "$duration" "$url" "$max_workers" "$started_at" "$finished_at" \
-  "$cpu_before" "$cpu_attack" "$cpu_after" "$memory_peak" "$tmp/stats.json" "$raw" "$out" <<'PY'
+  "$cpu_before" "$cpu_attack" "$cpu_after" "$server_cpu_before" "$server_cpu_after" "$memory_peak" "$tmp/stats.json" "$raw" "$out" <<'PY'
 import json, sys
 
 (generator, rate, duration, url, max_workers, started_at, finished_at,
- cpu_before, cpu_attack, cpu_after, memory_peak, stats_path, raw_path, out_path) = sys.argv[1:]
+ cpu_before, cpu_attack, cpu_after, server_cpu_before, server_cpu_after, memory_peak, stats_path, raw_path, out_path) = sys.argv[1:]
 rate, duration = int(rate), int(duration)
 raw = json.load(open(raw_path))
 stats = json.load(open(stats_path))
@@ -240,6 +257,7 @@ result.update({
     "server": {
         "totalRequests": stats["totalRequests"],
         "perSecond": stats["perSecond"],
+        "cpuUsageSeconds": round((int(server_cpu_after) - int(server_cpu_before)) / 1e6, 6),
     },
 })
 result.update(extra)
