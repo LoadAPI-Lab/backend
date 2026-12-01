@@ -50,6 +50,25 @@ def load(directory):
     return runs
 
 
+def window_rps(run):
+    # Results written before windowRps existed: compute it the same way as run.sh.
+    value = get(run, "server.windowRps")
+    if value is not None:
+        return value
+    duration = run.get("durationSeconds", 60)
+    inner = ((get(run, "server.perSecond") or [])[1:duration] + [0] * duration)[: duration - 1]
+    return sum(inner) / len(inner) if inner else None
+
+
+def e2_passes(run):
+    window, target = window_rps(run), run["targetRps"]
+    return (run.get("status") == "COMPLETED"
+            and window is not None and window >= 0.99 * target
+            and get(run, "requests.errors") == 0
+            and (run["generator"] != "k6" or get(run, "droppedIterations") == 0)
+            and (run["generator"] != "worker" or get(run, "lateCount") == 0))
+
+
 def min_per_second(run):
     per_second = get(run, "server.perSecond") or []
     window = per_second[1 : run.get("durationSeconds", 60) - 1]
@@ -76,6 +95,7 @@ def summarize_e1(runs):
     groups = {g: v for g, v in groups.items() if v}
     metrics = [
         ("actualRps", lambda r: get(r, "actualRps"), True),
+        ("server.windowRps", window_rps, True),
         ("server.totalRequests", lambda r: get(r, "server.totalRequests"), True),
         ("latencyMs p50", lambda r: get(r, "latencyMs.p50"), True),
         ("latencyMs p95", lambda r: get(r, "latencyMs.p95"), True),
@@ -96,23 +116,29 @@ def summarize_e1(runs):
 def summarize_e2(runs):
     order = {g: i for i, g in enumerate(GENERATORS)}
     runs = sorted((r for _, r in runs), key=lambda r: (order.get(r["generator"], 99), r["targetRps"]))
-    header = ["generator", "targetRps", "actualRps", "actual/target", "errorRate", "latencyMs p99",
+    header = ["generator", "targetRps", "status", "elapsedSeconds", "windowRps", "windowRps/target",
+              "actualRps", "errorRate", "latencyMs p99",
               "cpu.attackMsPerRequest", "memoryPeakMiB", "server.cpuUsageSeconds", "lateCount",
               "droppedIterations", "passes"]
     rows, best = [], {}
     for r in runs:
         target = r["targetRps"]
-        passes = r["actualRps"] >= 0.99 * target and get(r, "requests.errors") == 0
+        passes = e2_passes(r)
+        window = window_rps(r)
         if passes:
             best[r["generator"]] = max(best.get(r["generator"], 0), target)
-        rows.append([r["generator"], fmt(target), fmt(r["actualRps"]), fmt(r["actualRps"] / target),
+        rows.append([r["generator"], fmt(target), r.get("status") or "–", fmt(r.get("elapsedSeconds")),
+                     fmt(window), fmt(window / target if window is not None else None), fmt(r["actualRps"]),
                      fmt(get(r, "requests.errorRate")), fmt(get(r, "latencyMs.p99")),
                      fmt(get(r, "cpu.attackMsPerRequest")), fmt(get(r, "memoryPeakMiB")),
                      fmt(get(r, "server.cpuUsageSeconds")), fmt(get(r, "lateCount")),
                      fmt(get(r, "droppedIterations")), fmt(passes)])
     generators = sorted({r["generator"] for r in runs}, key=lambda g: order.get(g, 99))
     best_rows = [[g, fmt(best.get(g))] for g in generators]
-    md = ("# E2 summary\n\nA step passes when actualRps >= 0.99 * targetRps and there are no errors.\n\n"
+    md = ("# E2 summary\n\nA step passes when status is COMPLETED, windowRps >= 0.99 * targetRps, errors == 0, "
+          "droppedIterations == 0 (k6) and lateCount == 0 (worker). windowRps is the mean of server.perSecond over "
+          "the inner seconds 1..duration-1, the requests that reached the test server during the planned test time; "
+          "actualRps (total / duration) does not show requests sent after the planned end.\n\n"
           + markdown_table(header, rows)
           + "\n\n## Highest passing rate\n\n"
           + markdown_table(["generator", "targetRps"], best_rows) + "\n")
@@ -137,7 +163,7 @@ def summarize_e3(runs):
     table, counts, csv_rows = grouped_stats(groups, metrics, lambda n: f"MAX_WORKERS={n}")
     md = (f"# E3 summary\n\nMean ± sample standard deviation over repeats. {counts}. "
           "min server.perSecond is the lowest per-second arrival count at the test server "
-          "over seconds 0..duration-1.\n\n" + table + "\n")
+          "over the inner seconds 1..duration-2.\n\n" + table + "\n")
     return md, ["maxWorkers", "metric", "n", "mean", "stdev"], csv_rows
 
 

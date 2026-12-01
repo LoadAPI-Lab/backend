@@ -45,11 +45,77 @@ dc() {
   docker compose -f "$root/infra/docker-compose.yml" -f "$root/infra/docker-compose.bench.yml" --profile bench "$@"
 }
 
+# Hidden override for checks: seconds after the planned duration before an unfinished worker test is stopped.
+deadline_margin=${BENCH_DEADLINE_MARGIN:-60}
+[[ $deadline_margin =~ ^[0-9]+$ ]] || fail "BENCH_DEADLINE_MARGIN must be a non-negative integer"
+stop_wait=30
+
 out="$results/$name.json"
 raw="$results/$name.$generator.json"
 mkdir -p "$(dirname "$out")"
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+
+# While load_active is 1, load from this run may still be running. On any exit in that state the load is killed,
+# so no run leaks load into the next one.
+load_active=0
+test_id=""
+
+redis_stop() {
+  local subscribers
+  dc exec -T redis redis-cli SET "stopped:$1" 1 EX 86400 >/dev/null || return 1
+  subscribers=$(dc exec -T redis redis-cli PUBLISH "stop:$1" "") || return 1
+  echo "run.sh: $(date -u +%T.%3N) stop command sent for $1 (subscribers: $subscribers)" >&2
+}
+
+kill_load() {
+  if [[ $generator == worker && -n $test_id ]]; then
+    redis_stop "$test_id" || echo "run.sh: cannot send the stop command for $test_id" >&2
+  fi
+  echo "run.sh: recreating the $generator container to kill the remaining load" >&2
+  dc up -d --force-recreate --no-deps "$generator" >/dev/null 2>&1 \
+    || echo "run.sh: cannot recreate the $generator container, load may still be running" >&2
+  load_active=0
+}
+
+cleanup() {
+  local code=$?
+  [[ $load_active -eq 0 ]] || kill_load
+  rm -rf "$tmp"
+  exit "$code"
+}
+# Polls test_results until the finished event of $test_id arrives (saved to $raw) or SECONDS reaches $1.
+wait_finished() {
+  local until=$1
+  while true; do
+    sleep 2
+    "$root/bench/scripts/read-results.sh" --consume >"$tmp/events" || fail "cannot read test_results"
+    if python3 - "$tmp/events" "$test_id" "$raw" <<'PY'
+import json, sys
+
+events, test_id, raw = sys.argv[1], sys.argv[2], sys.argv[3]
+for line in open(events):
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        event = json.loads(line)
+    except ValueError:
+        continue
+    if event.get("testId") == test_id and event.get("eventType") == "finished":
+        json.dump(event, open(raw, "w"), indent=2)
+        sys.exit(0)
+sys.exit(1)
+PY
+    then
+      return 0
+    fi
+    [[ $SECONDS -lt $until ]] || return 1
+  done
+}
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [[ -n $(dc ps -q --status running core) ]]; then
   fail "core is running; stop it first: docker compose ... stop core"
@@ -104,6 +170,7 @@ server_cpu_after=""
 finished_at=""
 started_at=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
 
+load_active=1
 case $generator in
   k6)
     dc exec -T \
@@ -111,12 +178,14 @@ case $generator in
       -e OUT="$name.k6.json" -e MAX_VUS=10000 \
       k6 k6 run --quiet /scripts/fixed.js >"$tmp/k6.log" 2>&1 \
       || { cat "$tmp/k6.log" >&2; fail "k6 run failed"; }
+    load_active=0
     ;;
   vegeta)
     printf -v attack 'echo %q | vegeta attack -rate=%s/s -duration=%ss -timeout=10s -max-workers=10000 -max-body=0 -output=%q' \
       "GET $url" "$rate" "$duration" "/results/$name.bin"
     dc exec -T vegeta sh -c "$attack" >"$tmp/vegeta.log" 2>&1 \
       || { cat "$tmp/vegeta.log" >&2; fail "vegeta attack failed"; }
+    load_active=0
     finished_at=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
     cpu_attack=$(cpu_usec "$cgroup")
     server_cpu_after=$(cpu_usec "$server_cgroup")
@@ -143,32 +212,16 @@ PY
     "$root/bench/scripts/publish-job.sh" "$job" >/dev/null 2>"$tmp/publish.err" \
       || { cat "$tmp/publish.err" >&2; fail "cannot publish the worker job"; }
     test_id=$(head -1 "$tmp/publish.err")
-    deadline=$((SECONDS + duration + 60))
-    while true; do
-      sleep 2
-      "$root/bench/scripts/read-results.sh" --consume >"$tmp/events" || fail "cannot read test_results"
-      if python3 - "$tmp/events" "$test_id" "$raw" <<'PY'
-import json, sys
-
-events, test_id, raw = sys.argv[1], sys.argv[2], sys.argv[3]
-for line in open(events):
-    line = line.strip()
-    if not line:
-        continue
-    try:
-        event = json.loads(line)
-    except ValueError:
-        continue
-    if event.get("testId") == test_id and event.get("eventType") == "finished":
-        json.dump(event, open(raw, "w"), indent=2)
-        sys.exit(0)
-sys.exit(1)
-PY
-      then
-        break
+    if ! wait_finished $((SECONDS + duration + deadline_margin)); then
+      echo "run.sh: $(date -u +%T.%3N) no finished event for $test_id within $((duration + deadline_margin)) s, stopping the test" >&2
+      redis_stop "$test_id" || echo "run.sh: cannot send the stop command for $test_id" >&2
+      if ! wait_finished $((SECONDS + stop_wait)); then
+        kill_load
+        fail "no finished event for $test_id within $stop_wait s after the stop command"
       fi
-      [[ $SECONDS -lt $deadline ]] || fail "no finished event for $test_id within $((duration + 60)) s"
-    done
+      echo "run.sh: $(date -u +%T.%3N) $test_id finished after the stop command" >&2
+    fi
+    load_active=0
     snapshots="$results/$name.snapshots.jsonl"
     dc exec -T redis redis-cli --raw LRANGE "snapshot-history:$test_id" 0 -1 >"$tmp/snapshots" \
       || fail "cannot read snapshot-history:$test_id from redis"
@@ -188,6 +241,7 @@ curl -sSf "$testserver/admin/stats" >"$tmp/stats.json" || fail "cannot read test
 python3 - "$generator" "$rate" "$duration" "$url" "$max_workers" "$started_at" "$finished_at" \
   "$cpu_before" "$cpu_attack" "$cpu_after" "$server_cpu_before" "$server_cpu_after" "$memory_peak" "$tmp/stats.json" "$raw" "$out" <<'PY'
 import json, sys
+from datetime import datetime
 
 (generator, rate, duration, url, max_workers, started_at, finished_at,
  cpu_before, cpu_attack, cpu_after, server_cpu_before, server_cpu_after, memory_peak, stats_path, raw_path, out_path) = sys.argv[1:]
@@ -202,8 +256,22 @@ def latency(values, keys, scale=1.0):
             for name, key in zip(("p50", "p95", "p99"), keys)}
 
 
+def parse_time(value):
+    # The worker may send more than 6 fractional digits; datetime accepts at most 6.
+    value = value.replace("Z", "+00:00")
+    if "." in value:
+        head, rest = value.split(".", 1)
+        digits = "".join(c for c in rest if c.isdigit())
+        value = f"{head}.{(digits + '000000')[:6]}{rest[len(digits):]}"
+    return datetime.fromisoformat(value)
+
+
+status = "COMPLETED"
+
+
 if generator == "worker":
-    if raw.get("status") != "COMPLETED":
+    status = raw.get("status")
+    if status not in ("COMPLETED", "STOPPED"):
         sys.exit(f"run.sh: worker test {raw.get('testId')} ended with status {raw.get('status')}: {raw.get('reason', 'no reason')}")
     started_at, finished_at = raw.get("startedAt", started_at), raw.get("finishedAt", finished_at)
     target = raw["result"]["targets"][0]
@@ -226,6 +294,10 @@ else:
     errors = total - success
     latency_ms = latency(raw["latencies"], ("50th", "95th", "99th"), 1e-6)
 
+# Seconds 0 and the last one are partial: the counters are reset just before the load starts.
+# Seconds the server did not reach count as zero.
+inner = (stats["perSecond"][1:duration] + [0] * duration)[: duration - 1]
+window_rps = round(sum(inner) / len(inner), 3) if inner else None
 usage_seconds = (int(cpu_after) - int(cpu_before)) / 1e6
 attack_seconds = (int(cpu_attack) - int(cpu_before)) / 1e6
 result = {
@@ -233,12 +305,14 @@ result = {
     "targetRps": rate,
     "durationSeconds": duration,
     "url": url,
+    "status": status,
 }
 if generator == "worker":
     result["maxWorkers"] = int(max_workers)
 result.update({
     "startedAt": started_at,
     "finishedAt": finished_at,
+    "elapsedSeconds": round((parse_time(finished_at) - parse_time(started_at)).total_seconds(), 3),
     "requests": {
         "total": total,
         "success": success,
@@ -257,12 +331,14 @@ result.update({
     "server": {
         "totalRequests": stats["totalRequests"],
         "perSecond": stats["perSecond"],
+        "windowRps": window_rps,
         "cpuUsageSeconds": round((int(server_cpu_after) - int(server_cpu_before)) / 1e6, 6),
     },
 })
 result.update(extra)
 json.dump(result, open(out_path, "w"), indent=2)
-print(f"{generator} target={rate} rps actual={result['actualRps']} rps "
+print(f"{generator} status={status} target={rate} rps window={window_rps} rps "
+      f"elapsed={result['elapsedSeconds']} s actual={result['actualRps']} rps "
       f"p99={latency_ms['p99']} ms cpu={result['cpu']['msPerRequest']} ms/req "
       f"mem={result['memoryPeakMiB']} MiB")
 PY
