@@ -14,7 +14,7 @@ func New() *http.Client {
 			KeepAlive: 30 * time.Second,
 		}),
 		MaxIdleConns:        0,
-		MaxIdleConnsPerHost: 1024,
+		MaxIdleConnsPerHost: config.Get().MaxWorkers,
 		IdleConnTimeout:     90 * time.Second,
 	}
 
