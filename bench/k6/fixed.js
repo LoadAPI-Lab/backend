@@ -1,5 +1,4 @@
 import http from 'k6/http';
-import { textSummary } from 'https://jslib.k6.io/k6-summary/0.1.0/index.js';
 
 function required(name) {
   const value = __ENV[name];
@@ -46,6 +45,5 @@ export default function () {
 export function handleSummary(data) {
   return {
     [`/results/${out}`]: JSON.stringify(data, null, 2),
-    stdout: textSummary(data, { indent: ' ', enableColors: false }),
   };
 }

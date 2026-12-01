@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  echo "usage: run.sh --generator worker|k6|vegeta --rate N --duration SECONDS --out NAME [--url URL] [--max-workers N]" >&2
+  exit 2
+}
+
+fail() {
+  echo "run.sh: $*" >&2
+  exit 1
+}
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+results="$root/bench/results"
+testserver=${TESTSERVER_API:-http://localhost:8080}
+
+generator=""
+rate=""
+duration=""
+name=""
+url="http://testserver:8080/fixed?delay=10ms&size=1024"
+max_workers=10000
+
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --generator) generator=${2:-}; shift 2 ;;
+    --rate) rate=${2:-}; shift 2 ;;
+    --duration) duration=${2:-}; shift 2 ;;
+    --out) name=${2:-}; shift 2 ;;
+    --url) url=${2:-}; shift 2 ;;
+    --max-workers) max_workers=${2:-}; shift 2 ;;
+    *) usage ;;
+  esac
+done
+
+[[ $generator =~ ^(worker|k6|vegeta)$ ]] || usage
+[[ $rate =~ ^[1-9][0-9]*$ ]] || fail "--rate must be a positive integer"
+[[ $duration =~ ^[1-9][0-9]*$ ]] || fail "--duration must be a positive integer"
+[[ $max_workers =~ ^[1-9][0-9]*$ ]] || fail "--max-workers must be a positive integer"
+[[ -n $name && $name != /* && $name != *..* ]] || fail "--out must be a relative name inside bench/results"
+[[ -n $url ]] || fail "--url must not be empty"
+
+dc() {
+  docker compose -f "$root/infra/docker-compose.yml" -f "$root/infra/docker-compose.bench.yml" --profile bench "$@"
+}
+
+out="$results/$name.json"
+raw="$results/$name.$generator.json"
+mkdir -p "$(dirname "$out")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if [[ -n $(dc ps -q --status running core) ]]; then
+  fail "core is running; stop it first: docker compose ... stop core"
+fi
+if [[ $generator == worker ]]; then
+  workers=$(dc ps -q --status running worker | wc -l)
+  [[ $workers -eq 1 ]] || fail "exactly one running worker container is required, found $workers"
+fi
+
+MAX_WORKERS=$max_workers dc up -d --force-recreate --no-deps "$generator" >/dev/null 2>&1 \
+  || fail "cannot recreate the $generator container"
+container=$(dc ps -q --status running "$generator")
+[[ $(wc -l <<<"$container") -eq 1 && -n $container ]] || fail "$generator container is not running after recreate"
+
+if [[ $generator == worker ]]; then
+  ready=0
+  for _ in $(seq 60); do
+    if docker logs "$container" 2>&1 | grep -q 'waiting for jobs'; then
+      ready=1
+      break
+    fi
+    sleep 0.5
+  done
+  [[ $ready -eq 1 ]] || fail "the worker did not report 'waiting for jobs' within 30 s"
+fi
+
+curl -sSf -X POST "$testserver/admin/reset" >/dev/null || fail "cannot reset the test server at $testserver"
+
+pid=$(docker inspect -f '{{.State.Pid}}' "$container")
+cgroup_path=$(sed -n 's/^0:://p' "/proc/$pid/cgroup")
+[[ -n $cgroup_path ]] || fail "no cgroup v2 entry in /proc/$pid/cgroup"
+cgroup="/sys/fs/cgroup$cgroup_path"
+[[ -f $cgroup/memory.peak ]] || fail "$cgroup/memory.peak does not exist (cgroup v2 with Linux 5.19+ is required)"
+[[ -f $cgroup/cpu.stat ]] || fail "$cgroup/cpu.stat does not exist"
+
+cpu_usec() {
+  awk '$1 == "usage_usec" { print $2 }' "$cgroup/cpu.stat"
+}
+
+cpu_before=$(cpu_usec)
+cpu_attack=""
+finished_at=""
+started_at=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
+
+case $generator in
+  k6)
+    dc exec -T \
+      -e TARGET_URL="$url" -e RATE="$rate" -e DURATION="$duration" \
+      -e OUT="$name.k6.json" -e MAX_VUS=10000 \
+      k6 k6 run --quiet /scripts/fixed.js >"$tmp/k6.log" 2>&1 \
+      || { cat "$tmp/k6.log" >&2; fail "k6 run failed"; }
+    ;;
+  vegeta)
+    printf -v attack 'echo %q | vegeta attack -rate=%s/s -duration=%ss -timeout=10s -max-workers=10000 -max-body=0 -output=%q' \
+      "GET $url" "$rate" "$duration" "/results/$name.bin"
+    dc exec -T vegeta sh -c "$attack" >"$tmp/vegeta.log" 2>&1 \
+      || { cat "$tmp/vegeta.log" >&2; fail "vegeta attack failed"; }
+    finished_at=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
+    cpu_attack=$(cpu_usec)
+    dc exec -T vegeta vegeta report -type=json -output="/results/$name.vegeta.json" "/results/$name.bin" >"$tmp/vegeta.log" 2>&1 \
+      || { cat "$tmp/vegeta.log" >&2; fail "vegeta report failed"; }
+    ;;
+  worker)
+    job="$tmp/bench-worker.json"
+    python3 - "$job" "$url" "$rate" "$duration" <<'PY'
+import json, sys
+
+path, url, rate, duration = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+json.dump({
+    "testId": "replaced-by-publish-script",
+    "type": "single",
+    "config": {
+        "target": {"method": "GET", "url": url},
+        "targetRps": rate,
+        "durationSeconds": duration,
+        "rampUpSeconds": 0,
+    },
+}, open(path, "w"))
+PY
+    "$root/bench/scripts/publish-job.sh" "$job" >/dev/null 2>"$tmp/publish.err" \
+      || { cat "$tmp/publish.err" >&2; fail "cannot publish the worker job"; }
+    test_id=$(head -1 "$tmp/publish.err")
+    deadline=$((SECONDS + duration + 60))
+    while true; do
+      sleep 2
+      "$root/bench/scripts/read-results.sh" --consume >"$tmp/events" || fail "cannot read test_results"
+      if python3 - "$tmp/events" "$test_id" "$raw" <<'PY'
+import json, sys
+
+events, test_id, raw = sys.argv[1], sys.argv[2], sys.argv[3]
+for line in open(events):
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        event = json.loads(line)
+    except ValueError:
+        continue
+    if event.get("testId") == test_id and event.get("eventType") == "finished":
+        json.dump(event, open(raw, "w"), indent=2)
+        sys.exit(0)
+sys.exit(1)
+PY
+      then
+        break
+      fi
+      [[ $SECONDS -lt $deadline ]] || fail "no finished event for $test_id within $((duration + 60)) s"
+    done
+    ;;
+esac
+
+finished_at=${finished_at:-$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)}
+cpu_after=$(cpu_usec)
+cpu_attack=${cpu_attack:-$cpu_after}
+memory_peak=$(cat "$cgroup/memory.peak")
+
+curl -sSf "$testserver/admin/stats" >"$tmp/stats.json" || fail "cannot read test server stats"
+
+python3 - "$generator" "$rate" "$duration" "$url" "$max_workers" "$started_at" "$finished_at" \
+  "$cpu_before" "$cpu_attack" "$cpu_after" "$memory_peak" "$tmp/stats.json" "$raw" "$out" <<'PY'
+import json, sys
+
+(generator, rate, duration, url, max_workers, started_at, finished_at,
+ cpu_before, cpu_attack, cpu_after, memory_peak, stats_path, raw_path, out_path) = sys.argv[1:]
+rate, duration = int(rate), int(duration)
+raw = json.load(open(raw_path))
+stats = json.load(open(stats_path))
+extra = {}
+
+
+def latency(values, keys, scale=1.0):
+    return {name: round(values[key] * scale, 3) if values.get(key) is not None else None
+            for name, key in zip(("p50", "p95", "p99"), keys)}
+
+
+if generator == "worker":
+    if raw.get("status") != "COMPLETED":
+        sys.exit(f"run.sh: worker test {raw.get('testId')} ended with status {raw.get('status')}: {raw.get('reason', 'no reason')}")
+    started_at, finished_at = raw.get("startedAt", started_at), raw.get("finishedAt", finished_at)
+    target = raw["result"]["targets"][0]
+    total, success, errors = target["totalRequests"], target["successCount"], target["errorCount"]
+    keys = ("p50Ms", "p95Ms", "p99Ms")
+    latency_ms = latency(target.get("serviceTime") or {}, keys)
+    extra["responseTimeMs"] = latency(target.get("responseTime") or {}, keys)
+    extra["lateCount"] = target.get("lateCount", 0)
+elif generator == "k6":
+    metrics = raw["metrics"]
+    total = int(metrics["http_reqs"]["values"]["count"])
+    errors = int(metrics["http_req_failed"]["values"]["passes"])
+    success = total - errors
+    durations = metrics.get("http_req_duration{expected_response:true}", {}).get("values", {})
+    latency_ms = latency(durations if success else {}, ("p(50)", "p(95)", "p(99)"))
+    extra["droppedIterations"] = int(metrics.get("dropped_iterations", {}).get("values", {}).get("count", 0))
+else:
+    total = int(raw["requests"])
+    success = round(raw["success"] * total)
+    errors = total - success
+    latency_ms = latency(raw["latencies"], ("50th", "95th", "99th"), 1e-6)
+
+usage_seconds = (int(cpu_after) - int(cpu_before)) / 1e6
+attack_seconds = (int(cpu_attack) - int(cpu_before)) / 1e6
+result = {
+    "generator": generator,
+    "targetRps": rate,
+    "durationSeconds": duration,
+    "url": url,
+}
+if generator == "worker":
+    result["maxWorkers"] = int(max_workers)
+result.update({
+    "startedAt": started_at,
+    "finishedAt": finished_at,
+    "requests": {
+        "total": total,
+        "success": success,
+        "errors": errors,
+        "errorRate": round(errors / total, 6) if total else 0,
+    },
+    "actualRps": round(total / duration, 3),
+    "latencyMs": latency_ms,
+    "cpu": {
+        "usageSeconds": round(usage_seconds, 6),
+        "msPerRequest": round(usage_seconds * 1000 / total, 6) if total else None,
+        "attackSeconds": round(attack_seconds, 6),
+        "attackMsPerRequest": round(attack_seconds * 1000 / total, 6) if total else None,
+    },
+    "memoryPeakMiB": round(int(memory_peak) / 1048576, 3),
+    "server": {
+        "totalRequests": stats["totalRequests"],
+        "perSecond": stats["perSecond"],
+    },
+})
+result.update(extra)
+json.dump(result, open(out_path, "w"), indent=2)
+print(f"{generator} target={rate} rps actual={result['actualRps']} rps "
+      f"p99={latency_ms['p99']} ms cpu={result['cpu']['msPerRequest']} ms/req "
+      f"mem={result['memoryPeakMiB']} MiB")
+PY
