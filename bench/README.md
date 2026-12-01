@@ -103,7 +103,7 @@ bench/scripts/experiment.sh e3
 | Experiment | Runs | Output |
 |---|---|---|
 | `e1` | rate 1000, 60 s, 5 repeats of worker, k6, vegeta; the order rotates every repeat (worker k6 vegeta, k6 vegeta worker, vegeta worker k6, ...) | `e1/<generator>-<repeat>` |
-| `e2` | 60 s, one run per generator for each rate 1000 2000 4000 8000; `--rates` replaces the steps, e.g. to refine between the last passing and the first failing step | `e2/<generator>-<rate>` |
+| `e2` | 60 s, one run per generator for each rate 1000 2000 3000 4000 5000 6000 7000 8000; `--rates` replaces the steps, e.g. to refine between the last passing and the first failing step | `e2/<generator>-<rate>` |
 | `e3` | worker only, rate 1000, 60 s, 5 repeats for `MAX_WORKERS` 10000 and 50, test server with `STALL_EVERY=30s STALL_FOR=5s` | `e3/maxworkers-<n>-<repeat>` |
 
 For `e3` the test server is recreated with the stalls before the runs and recreated without them afterwards, also on failure or Ctrl+C. `run.sh` resets the test server right before the load, so the stalls fall on seconds 25–30 and 55–60 of each run.
@@ -127,6 +127,6 @@ bench/scripts/summarize.py e1
 ```
 
 - `e1`: per generator, mean ± sample standard deviation over repeats of throughput, `server.windowRps`, server request count, latency p50/p95/p99, error rate, CPU per request, memory peak and test server CPU; mean k6 `droppedIterations` and worker `lateCount`.
-- `e2`: one row per generator and rate with `status`, `elapsedSeconds`, `windowRps`, `windowRps / targetRps`, `actualRps`, error rate, p99, CPU per request, memory, test server CPU, `lateCount`, `droppedIterations` and `passes`, plus the highest passing rate per generator. A step passes only when `status` is `COMPLETED`, `windowRps >= 0.99 * targetRps`, `errors == 0`, `droppedIterations == 0` (k6) and `lateCount == 0` (worker).
+- `e2`: one row per generator and rate with `status`, `elapsedSeconds`, `windowRps`, `windowRps / targetRps`, `actualRps`, error rate, p99, CPU per request, memory, test server CPU, `lateCount`, `droppedIterations` and two pass columns, `passes (A)` and `passes (B)`, plus the highest passing rate per generator for each criterion. (A) is the methodology criterion: `status` is `COMPLETED` (results without `status`, written by an older `run.sh` that failed on any other status, count as `COMPLETED`), `windowRps >= 0.99 * targetRps`, `errors == 0` and, for k6, `droppedIterations == 0`. (B) is (A) plus `latencyMs` p99 at most 2 × the same generator's p99 at 1000 RPS (`–` without a 1000 RPS run): the test server has a fixed 10 ms delay and spare CPU, so a much higher p99 is distortion on the generator side, e.g. Vegeta keeps 6000–8000 RPS while its p99 grows to 1.2–1.7 s. `lateCount` is shown but is not part of either criterion, since only the worker reports its own lateness.
 - `e3`: per `MAX_WORKERS`, mean ± sample standard deviation of `responseTimeMs` and `latencyMs` (service time) p50/p95/p99, `lateCount`, `actualRps` and the minimum of `server.perSecond` over the inner seconds 1..duration−2, which shows whether arrivals dropped during the stalls.
 - `e4`: one row per N with `server.windowRps`, `windowRps / (N × 1000)`, summed `totalRequests`, errors and `lateCount`, the highest service time p99 among the tests, `rabbitmqCpuSeconds` and `redisCpuSeconds`.

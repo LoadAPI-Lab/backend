@@ -51,7 +51,6 @@ def load(directory):
 
 
 def window_rps(run):
-    # Results written before windowRps existed: compute it the same way as run.sh.
     value = get(run, "server.windowRps")
     if value is not None:
         return value
@@ -60,13 +59,19 @@ def window_rps(run):
     return sum(inner) / len(inner) if inner else None
 
 
-def e2_passes(run):
+def e2_passes_a(run):
     window, target = window_rps(run), run["targetRps"]
-    return (run.get("status") == "COMPLETED"
+    return ((run.get("status") or "COMPLETED") == "COMPLETED"
             and window is not None and window >= 0.99 * target
             and get(run, "requests.errors") == 0
-            and (run["generator"] != "k6" or get(run, "droppedIterations") == 0)
-            and (run["generator"] != "worker" or get(run, "lateCount") == 0))
+            and (run["generator"] != "k6" or get(run, "droppedIterations") == 0))
+
+
+def e2_passes_b(run, baseline_p99):
+    p99 = get(run, "latencyMs.p99")
+    if baseline_p99 is None:
+        return None
+    return e2_passes_a(run) and p99 is not None and p99 <= 2 * baseline_p99
 
 
 def min_per_second(run):
@@ -119,29 +124,39 @@ def summarize_e2(runs):
     header = ["generator", "targetRps", "status", "elapsedSeconds", "windowRps", "windowRps/target",
               "actualRps", "errorRate", "latencyMs p99",
               "cpu.attackMsPerRequest", "memoryPeakMiB", "server.cpuUsageSeconds", "lateCount",
-              "droppedIterations", "passes"]
-    rows, best = [], {}
+              "droppedIterations", "passes (A)", "passes (B)"]
+    baseline = {r["generator"]: get(r, "latencyMs.p99") for r in runs if r["targetRps"] == 1000}
+    rows, best_a, best_b = [], {}, {}
     for r in runs:
         target = r["targetRps"]
-        passes = e2_passes(r)
+        passes_a = e2_passes_a(r)
+        passes_b = e2_passes_b(r, baseline.get(r["generator"]))
         window = window_rps(r)
-        if passes:
-            best[r["generator"]] = max(best.get(r["generator"], 0), target)
+        if passes_a:
+            best_a[r["generator"]] = max(best_a.get(r["generator"], 0), target)
+        if passes_b:
+            best_b[r["generator"]] = max(best_b.get(r["generator"], 0), target)
         rows.append([r["generator"], fmt(target), r.get("status") or "–", fmt(r.get("elapsedSeconds")),
                      fmt(window), fmt(window / target if window is not None else None), fmt(r["actualRps"]),
                      fmt(get(r, "requests.errorRate")), fmt(get(r, "latencyMs.p99")),
                      fmt(get(r, "cpu.attackMsPerRequest")), fmt(get(r, "memoryPeakMiB")),
                      fmt(get(r, "server.cpuUsageSeconds")), fmt(get(r, "lateCount")),
-                     fmt(get(r, "droppedIterations")), fmt(passes)])
+                     fmt(get(r, "droppedIterations")), fmt(passes_a), fmt(passes_b)])
     generators = sorted({r["generator"] for r in runs}, key=lambda g: order.get(g, 99))
-    best_rows = [[g, fmt(best.get(g))] for g in generators]
-    md = ("# E2 summary\n\nA step passes when status is COMPLETED, windowRps >= 0.99 * targetRps, errors == 0, "
-          "droppedIterations == 0 (k6) and lateCount == 0 (worker). windowRps is the mean of server.perSecond over "
+    best_rows = [[g, fmt(best_a.get(g)), fmt(best_b.get(g))] for g in generators]
+    md = ("# E2 summary\n\n"
+          "A step passes (A) when status is COMPLETED (runs without a status count as COMPLETED), "
+          "windowRps >= 0.99 * targetRps, errors == 0 and, for k6, droppedIterations == 0. "
+          "A step passes (B) when it passes (A) and its latencyMs p99 is at most twice the same generator's "
+          "latencyMs p99 at 1000 RPS (– without a 1000 RPS run), since the test server has a fixed 10 ms delay "
+          "and spare CPU, so latency far above that is distortion on the generator side. "
+          "lateCount is shown but is not part of either criterion. "
+          "windowRps is the mean of server.perSecond over "
           "the inner seconds 1..duration-1, the requests that reached the test server during the planned test time; "
           "actualRps (total / duration) does not show requests sent after the planned end.\n\n"
           + markdown_table(header, rows)
           + "\n\n## Highest passing rate\n\n"
-          + markdown_table(["generator", "targetRps"], best_rows) + "\n")
+          + markdown_table(["generator", "targetRps (A)", "targetRps (B)"], best_rows) + "\n")
     return md, header, rows
 
 

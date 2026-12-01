@@ -20,7 +20,7 @@ overhead=15
 experiment=${1:-}
 [[ $experiment =~ ^e[1234]$ ]] || usage
 shift
-rates="1000 2000 4000 8000"
+rates="1000 2000 3000 4000 5000 6000 7000 8000"
 while [[ $# -gt 0 ]]; do
   case $1 in
     --rates)
@@ -47,9 +47,7 @@ dc() {
   docker compose -f "$root/infra/docker-compose.yml" -f "$root/infra/docker-compose.bench.yml" --profile bench "$@"
 }
 
-# e4: N workers with one job each, N = 1 2 3. Core must be stopped; any number of workers may be running.
 if [[ $experiment == e4 ]]; then
-  # Hidden override for checks: seconds after the planned duration before unfinished tests are stopped.
   deadline_margin=${BENCH_DEADLINE_MARGIN:-60}
   [[ $deadline_margin =~ ^[0-9]+$ ]] || fail "BENCH_DEADLINE_MARGIN must be a non-negative integer"
   url="http://testserver:8080/fixed?delay=10ms&size=1024"
@@ -104,10 +102,7 @@ if [[ $experiment == e4 ]]; then
     awk '$1 == "usage_usec" { print $2 }' "$1/cpu.stat"
   }
 
-  # One e4 run with $1 workers. Runs in a subshell; on any exit while tests may be running, they are stopped
-  # through Redis, and the next run (or restore_worker) recreates the worker containers.
   run_e4() {
-    # Not local: the EXIT trap of the subshell reads them after the function returns.
     n=$1 name="$dir/workers-$1" test_ids=() load_active=0
     tmp=$(mktemp -d)
     local i
@@ -147,7 +142,6 @@ if [[ $experiment == e4 ]]; then
     rabbitmq_before=$(cpu_usec "$rabbitmq_cgroup")
     redis_before=$(cpu_usec "$redis_cgroup")
 
-    # publish-job.sh names the test <file name>-<unix time>, so every job gets its own file name.
     for ((i = 1; i <= n; i++)); do
       python3 - "$tmp/e4-workers-$n-$i.json" "$url" "$rate" "$duration" <<'PY'
 import json, sys
@@ -173,7 +167,6 @@ PY
     done
     echo "$name: published ${test_ids[*]}"
 
-    # Polls test_results until the finished events of all tests arrive or the deadline passes.
     local until=$((SECONDS + duration + deadline_margin)) events="$results/$name.events.json"
     mkdir -p "$(dirname "$events")"
     : >"$tmp/events"
@@ -247,7 +240,6 @@ for test_id in ids:
         "responseTimeMs": latency(target.get("responseTime")),
     })
 
-# Same window as run.sh: the inner seconds 1..duration-1, seconds the server did not reach count as zero.
 inner = (stats["perSecond"][1:duration] + [0] * duration)[: duration - 1]
 window_rps = round(sum(inner) / len(inner), 3) if inner else None
 result = {
@@ -277,7 +269,6 @@ PY
   for n in "${counts[@]}"; do
     index=$((index + 1))
     [[ $index -eq 1 ]] || sleep "$pause"
-    # errexit is ignored inside a subshell used as a condition, so it is enabled explicitly for the run.
     set +e
     (
       set -e

@@ -45,7 +45,6 @@ dc() {
   docker compose -f "$root/infra/docker-compose.yml" -f "$root/infra/docker-compose.bench.yml" --profile bench "$@"
 }
 
-# Hidden override for checks: seconds after the planned duration before an unfinished worker test is stopped.
 deadline_margin=${BENCH_DEADLINE_MARGIN:-60}
 [[ $deadline_margin =~ ^[0-9]+$ ]] || fail "BENCH_DEADLINE_MARGIN must be a non-negative integer"
 stop_wait=30
@@ -55,8 +54,6 @@ raw="$results/$name.$generator.json"
 mkdir -p "$(dirname "$out")"
 tmp=$(mktemp -d)
 
-# While load_active is 1, load from this run may still be running. On any exit in that state the load is killed,
-# so no run leaks load into the next one.
 load_active=0
 test_id=""
 
@@ -83,7 +80,6 @@ cleanup() {
   rm -rf "$tmp"
   exit "$code"
 }
-# Polls test_results until the finished event of $test_id arrives (saved to $raw) or SECONDS reaches $1.
 wait_finished() {
   local until=$1
   while true; do
@@ -257,7 +253,6 @@ def latency(values, keys, scale=1.0):
 
 
 def parse_time(value):
-    # The worker may send more than 6 fractional digits; datetime accepts at most 6.
     value = value.replace("Z", "+00:00")
     if "." in value:
         head, rest = value.split(".", 1)
@@ -294,8 +289,6 @@ else:
     errors = total - success
     latency_ms = latency(raw["latencies"], ("50th", "95th", "99th"), 1e-6)
 
-# Seconds 0 and the last one are partial: the counters are reset just before the load starts.
-# Seconds the server did not reach count as zero.
 inner = (stats["perSecond"][1:duration] + [0] * duration)[: duration - 1]
 window_rps = round(sum(inner) / len(inner), 3) if inner else None
 usage_seconds = (int(cpu_after) - int(cpu_before)) / 1e6
