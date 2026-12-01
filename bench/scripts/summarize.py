@@ -5,7 +5,7 @@ import statistics
 import sys
 from pathlib import Path
 
-RAW_SUFFIXES = (".k6.json", ".vegeta.json", ".worker.json")
+RAW_SUFFIXES = (".k6.json", ".vegeta.json", ".worker.json", ".events.json")
 GENERATORS = ("worker", "k6", "vegeta")
 
 
@@ -167,15 +167,37 @@ def summarize_e3(runs):
     return md, ["maxWorkers", "metric", "n", "mean", "stdev"], csv_rows
 
 
+def summarize_e4(runs):
+    runs = sorted((r for _, r in runs), key=lambda r: r["workers"])
+    header = ["workers", "server.windowRps", "windowRps / (workers * 1000)", "totalRequests", "errors", "lateCount",
+              "max serviceTimeMs p99", "rabbitmqCpuSeconds", "redisCpuSeconds"]
+    rows = []
+    for r in runs:
+        tests = r.get("tests") or []
+        window = get(r, "server.windowRps")
+        target = r["workers"] * r.get("targetRpsPerTest", 1000)
+        p99s = [v for v in (get(t, "serviceTimeMs.p99") for t in tests) if v is not None]
+        rows.append([fmt(r["workers"]), fmt(window), fmt(window / target if window is not None else None),
+                     fmt(r.get("totalRequests")), fmt(sum(t.get("errors", 0) for t in tests)),
+                     fmt(sum(t.get("lateCount", 0) for t in tests)), fmt(max(p99s) if p99s else None),
+                     fmt(r.get("rabbitmqCpuSeconds")), fmt(r.get("redisCpuSeconds"))])
+    md = ("# E4 summary\n\nOne run per number of workers, each worker runs one job of 1000 RPS. totalRequests, errors "
+          "and lateCount are summed over the tests; max serviceTimeMs p99 is the highest p99 among them. windowRps is the "
+          "mean of server.perSecond over the inner seconds 1..duration-1. rabbitmqCpuSeconds and redisCpuSeconds are the "
+          "container CPU from just before the jobs are published until all finished events arrive.\n\n"
+          + markdown_table(header, rows) + "\n")
+    return md, header, rows
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit("usage: summarize.py <experiment>")
     name = sys.argv[1].strip("/")
     directory = Path(__file__).resolve().parents[1] / "results" / name
     kind = Path(name).name.split("-")[0]
-    summarizers = {"e1": summarize_e1, "e2": summarize_e2, "e3": summarize_e3}
+    summarizers = {"e1": summarize_e1, "e2": summarize_e2, "e3": summarize_e3, "e4": summarize_e4}
     if kind not in summarizers:
-        sys.exit(f"summarize.py: unknown experiment {name}, expected e1, e2 or e3")
+        sys.exit(f"summarize.py: unknown experiment {name}, expected e1, e2, e3 or e4")
     if not directory.is_dir():
         sys.exit(f"summarize.py: {directory} does not exist")
     runs = load(directory)

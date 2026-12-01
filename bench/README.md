@@ -108,6 +108,16 @@ bench/scripts/experiment.sh e3
 
 For `e3` the test server is recreated with the stalls before the runs and recreated without them afterwards, also on failure or Ctrl+C. `run.sh` resets the test server right before the load, so the stalls fall on seconds 25–30 and 55–60 of each run.
 
+### e4: several workers
+
+```bash
+bench/scripts/experiment.sh e4
+```
+
+For N = 1, 2, 3, one run each: the worker service is scaled to N replicas with the bench limits (all replicas share cpuset `BENCH_GENERATOR_CPUS`; three workers at 1000 RPS need about 0.27 of a CPU at 0.087 ms CPU per request) and recreated, the test server is reset, and N single jobs (`GET http://testserver:8080/fixed?delay=10ms&size=1024`, 1000 RPS, 60 s, no ramp-up) are published at once. The script waits for all N `finished` events; if they do not arrive within 60 + 60 s, all N tests are stopped through Redis as in `run.sh` and the run fails. Unlike e1–e3, any number of workers may be running before the start (Core must still be stopped); after e4, also on failure or Ctrl+C, the worker is scaled back to 1 replica.
+
+`e4/workers-N.json` holds per-test `status`, `totalRequests`, `errors`, `lateCount`, `serviceTimeMs` and `responseTimeMs` p50/p95/p99, their summed `totalRequests`, `server.totalRequests`, `server.windowRps` and the CPU seconds of the `rabbitmq` and `redis` containers over the run (`rabbitmqCpuSeconds`, `redisCpuSeconds`). The raw events of the N tests are saved as `e4/workers-N.events.json`.
+
 ## Summaries
 
 `bench/scripts/summarize.py <experiment>` reads the normalized results `bench/results/<experiment>/*.json` (not the raw `*.k6.json`, `*.vegeta.json`, `*.worker.json`) and writes `summary.md` and `summary.csv` next to them. Numbers are rounded to 3 decimals.
@@ -119,3 +129,4 @@ bench/scripts/summarize.py e1
 - `e1`: per generator, mean ± sample standard deviation over repeats of throughput, `server.windowRps`, server request count, latency p50/p95/p99, error rate, CPU per request, memory peak and test server CPU; mean k6 `droppedIterations` and worker `lateCount`.
 - `e2`: one row per generator and rate with `status`, `elapsedSeconds`, `windowRps`, `windowRps / targetRps`, `actualRps`, error rate, p99, CPU per request, memory, test server CPU, `lateCount`, `droppedIterations` and `passes`, plus the highest passing rate per generator. A step passes only when `status` is `COMPLETED`, `windowRps >= 0.99 * targetRps`, `errors == 0`, `droppedIterations == 0` (k6) and `lateCount == 0` (worker).
 - `e3`: per `MAX_WORKERS`, mean ± sample standard deviation of `responseTimeMs` and `latencyMs` (service time) p50/p95/p99, `lateCount`, `actualRps` and the minimum of `server.perSecond` over the inner seconds 1..duration−2, which shows whether arrivals dropped during the stalls.
+- `e4`: one row per N with `server.windowRps`, `windowRps / (N × 1000)`, summed `totalRequests`, errors and `lateCount`, the highest service time p99 among the tests, `rabbitmqCpuSeconds` and `redisCpuSeconds`.
