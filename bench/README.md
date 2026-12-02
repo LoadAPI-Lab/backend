@@ -4,6 +4,19 @@ Run test jobs against the local stack and read the results.
 
 Start the stack first: see [infra/README.md](../infra/README.md).
 
+## Results
+
+Summaries of the recorded runs are in `bench/results/<experiment>/summary.md` (and `summary.csv`), raw results next to them.
+
+| Experiment | Question | Result |
+|---|---|---|
+| e1 | Same rate (1000 RPS, 5 runs): do the generators measure the same latency, at what cost? | p99 11.11 / 11.40 / 11.19 ms (worker / k6 / Vegeta); CPU per request 0.087 / 0.176 / 0.101 ms; peak memory 7.7 / 47.7 / 18.4 MiB |
+| e2 | Rate from 1000 to 8000 RPS: up to what rate does each generator hold the target? | without errors and dropped iterations: worker and Vegeta up to 8000, k6 up to 2000; additionally with p99 at most twice its 1000 RPS value: worker 6000, Vegeta 5000, k6 2000 |
+| e3 | Target stalls 5 s every 30 s at 1000 RPS: what do the two latencies show with enough and with too few executors? | 10 000 executors: response and service time p99 ≈ 4.8 s, the target keeps receiving ≥ 985 requests per second; 50 executors: response time p99 4.8 s, service time p99 11.5 ms, 11 609 late requests |
+| e4 | 1, 2, 3 workers at 1000 RPS each on one machine | 1000 / 2000 / 3000 RPS at the target, no errors, p99 11.1–11.3 ms |
+
+Limitations: one machine with the generator pinned to one core, tools with default settings (k6 starts with 100 pre-allocated VUs), e2 and e4 have one run per configuration. The second e2 criterion was added after the runs.
+
 Run all commands from the repository root. Requires `python3`.
 
 ## Run a test
