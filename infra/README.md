@@ -79,3 +79,13 @@ docker compose -f infra/docker-compose.yml up -d core
 ```
 
 After sign-in Core sets httpOnly cookies and redirects to `FRONTEND_URL/oauth/callback` (with `?error=<code>` on failure). `CORS_ALLOWED_ORIGINS` must contain the frontend origin: non-GET requests from other origins are rejected. On a deployed API set `API_PUBLIC_URL`; the callback URLs are built from it and must be registered with that host.
+
+## Frontend
+
+The web client is a separate repository. Its published image can run in this stack under the `frontend` profile:
+
+```bash
+docker compose -f infra/docker-compose.yml --profile frontend up -d
+```
+
+It is served at http://localhost:3000 and proxies API calls to Core inside the network. `FRONTEND_URL` and `CORS_ALLOWED_ORIGINS` in `infra/.env` must be the frontend address. `FRONTEND_IMAGE_TAG` selects the image tag (default `dev`); pulling a private image requires `docker login ghcr.io`.
