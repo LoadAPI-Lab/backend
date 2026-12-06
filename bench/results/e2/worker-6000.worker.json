@@ -1,5 +1,5 @@
 {
-  "testId": "bench-worker-1796142538",
+  "testId": "bench-worker-1796235028",
   "testType": "single",
   "eventType": "finished",
   "status": "COMPLETED",
@@ -15,16 +15,16 @@
         "successCount": 360000,
         "errorCount": 0,
         "errorRate": 0,
-        "lateCount": 417,
+        "lateCount": 979,
         "responseTime": {
-          "p50Ms": 11.080053,
-          "p95Ms": 12.638032,
-          "p99Ms": 21.772118
+          "p50Ms": 11.067045,
+          "p95Ms": 12.629297,
+          "p99Ms": 26.450697
         },
         "serviceTime": {
-          "p50Ms": 10.481356,
-          "p95Ms": 11.596844,
-          "p99Ms": 21.162467
+          "p50Ms": 10.455821,
+          "p95Ms": 11.536695,
+          "p99Ms": 25.787165
         },
         "statusCodes": {
           "200": 360000
@@ -32,6 +32,6 @@
       }
     ]
   },
-  "startedAt": "2026-12-01T16:28:58.227Z",
-  "finishedAt": "2026-12-01T16:29:58.309Z"
+  "startedAt": "2026-12-02T18:10:28.313Z",
+  "finishedAt": "2026-12-02T18:11:28.403Z"
 }
