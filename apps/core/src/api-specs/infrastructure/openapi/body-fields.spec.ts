@@ -142,6 +142,20 @@ describe('collectBodyFields', () => {
         ]);
     });
 
+    it('keeps read-only and skips write-only properties of a response', () => {
+        const schema = {
+            type: 'object',
+            properties: {
+                id: { type: 'string', readOnly: true },
+                password: { type: 'string', writeOnly: true },
+            },
+        };
+
+        expect(collectBodyFields(schema, {}, 'response')).toEqual([
+            { path: 'id', type: 'string', required: false },
+        ]);
+    });
+
     it('terminates on a self-referencing schema', () => {
         const root = documentWith({
             Node: {
@@ -183,5 +197,100 @@ describe('request body fields in parsed endpoints', () => {
             { path: 'productId', type: 'string', format: 'uuid', required: true },
             { path: 'quantity', type: 'integer', required: false },
         ]);
+    });
+});
+
+const responseEndpoints = async (): Promise<ApiSpecEndpoint[]> => {
+    const content = [
+        'openapi: 3.0.3',
+        'info: { title: Shop, version: 1.0.0 }',
+        'paths:',
+        '  /orders:',
+        '    get:',
+        '      responses:',
+        "        '200':",
+        '          description: OK',
+        '          content:',
+        '            application/json:',
+        '              schema:',
+        '                type: object',
+        '                required: [items]',
+        '                properties:',
+        '                  items:',
+        '                    type: array',
+        "                    items: { $ref: '#/components/schemas/Order' }",
+        '                  total: { type: integer }',
+        "        '404': { $ref: '#/components/responses/NotFound' }",
+        '        default:',
+        '          description: Error',
+        '          content:',
+        '            application/json:',
+        '              schema:',
+        '                properties:',
+        '                  message: { type: string }',
+        '  /orders/{id}:',
+        '    get:',
+        '      parameters:',
+        '        - { name: id, in: path, required: true, schema: { type: string } }',
+        '      responses:',
+        "        '200': { $ref: '#/components/responses/OrderFound' }",
+        '  /report:',
+        '    get:',
+        '      responses:',
+        "        '200':",
+        '          description: CSV',
+        '          content:',
+        '            text/csv:',
+        '              schema: { type: string }',
+        'components:',
+        '  schemas:',
+        '    Order:',
+        '      type: object',
+        '      required: [id]',
+        '      properties:',
+        '        id: { type: string, format: uuid, readOnly: true }',
+        '  responses:',
+        '    NotFound:',
+        '      description: Not found',
+        '    OrderFound:',
+        '      description: Order',
+        '      content:',
+        '        application/json:',
+        "          schema: { $ref: '#/components/schemas/Order' }",
+    ].join('\n');
+    const { endpoints } = await new SpecParserImpl().parse(content);
+    return endpoints;
+};
+
+describe('response fields in parsed endpoints', () => {
+    it('returns fields of a 2xx JSON response only', async () => {
+        const [list] = await responseEndpoints();
+
+        expect(list?.responses).toEqual([
+            {
+                status: '200',
+                description: 'OK',
+                fields: [
+                    { path: 'items.0.id', type: 'string', format: 'uuid', required: true },
+                    { path: 'total', type: 'integer', required: false },
+                ],
+            },
+            { status: '404', description: 'Not found' },
+            { status: 'default', description: 'Error' },
+        ]);
+    });
+
+    it('reads fields of a referenced response', async () => {
+        const [, one] = await responseEndpoints();
+
+        expect(one?.responses[0]?.fields).toEqual([
+            { path: 'id', type: 'string', format: 'uuid', required: true },
+        ]);
+    });
+
+    it('omits fields for a non-JSON response', async () => {
+        const [, , report] = await responseEndpoints();
+
+        expect(report?.responses[0]).not.toHaveProperty('fields');
     });
 });

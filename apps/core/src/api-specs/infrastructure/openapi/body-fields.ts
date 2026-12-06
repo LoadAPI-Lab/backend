@@ -14,10 +14,13 @@ const NULL_TYPE = 'null';
 const ARRAY_ITEM_SEGMENT = '0';
 const PATH_SEPARATOR = '.';
 
+export type FieldDirection = 'request' | 'response';
+
 interface SchemaShape {
     type?: string;
     format?: string;
     readOnly: boolean;
+    writeOnly: boolean;
     readonly properties: Map<string, unknown>;
     readonly required: Set<string>;
     hasProperties: boolean;
@@ -28,6 +31,7 @@ interface SchemaShape {
 interface WalkState {
     readonly root: DocumentNode;
     readonly fields: ApiSpecBodyField[];
+    readonly direction: FieldDirection;
     visited: number;
 }
 
@@ -58,6 +62,7 @@ const mergeShape = (target: SchemaShape, source: SchemaShape): void => {
     target.type ??= source.type;
     target.format ??= source.format;
     target.readOnly ||= source.readOnly;
+    target.writeOnly ||= source.writeOnly;
     target.hasProperties ||= source.hasProperties;
     target.items ??= source.items;
     for (const [name, schema] of source.properties) {
@@ -79,6 +84,7 @@ const ownShape = (node: DocumentNode, references: Set<string>): SchemaShape => {
         type: typeOf(node),
         format: asString(node['format']),
         readOnly: node['readOnly'] === true,
+        writeOnly: node['writeOnly'] === true,
         properties: new Map(Object.entries(properties ?? {})),
         required: new Set(requiredNames(node['required'])),
         hasProperties: properties !== undefined,
@@ -129,12 +135,15 @@ const isObjectShape = (shape: SchemaShape): boolean =>
 const isArrayShape = (shape: SchemaShape): boolean =>
     shape.type === ARRAY_TYPE || shape.items !== undefined;
 
+const isHidden = (shape: SchemaShape, direction: FieldDirection): boolean =>
+    direction === 'request' ? shape.readOnly : shape.writeOnly;
+
 const walk = (value: unknown, slot: FieldSlot, state: WalkState): void => {
     if (slot.segments.length > MAX_FIELD_DEPTH) {
         return;
     }
     const shape = shapeOf(value, state, slot.references);
-    if (!shape || (slot.property && shape.readOnly)) {
+    if (!shape || (slot.property && isHidden(shape, state.direction))) {
         return;
     }
 
@@ -185,8 +194,12 @@ const walk = (value: unknown, slot: FieldSlot, state: WalkState): void => {
     });
 };
 
-export const collectBodyFields = (schema: unknown, root: DocumentNode): ApiSpecBodyField[] => {
-    const state: WalkState = { root, fields: [], visited: 0 };
+export const collectBodyFields = (
+    schema: unknown,
+    root: DocumentNode,
+    direction: FieldDirection = 'request',
+): ApiSpecBodyField[] => {
+    const state: WalkState = { root, fields: [], direction, visited: 0 };
     try {
         walk(
             schema,
