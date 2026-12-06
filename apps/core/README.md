@@ -43,12 +43,12 @@ Tests do not need a `.env` file.
 
 Each module (`auth`, `users`, `test-runs`, `api-specs`, `requests`, `scenarios`) has four layers:
 
-| Layer | Contents |
-|---|---|
-| `domain` | entities and rules, error codes, ports and repository interfaces, config schemas |
-| `application` | use cases, request and response DTOs, entity → response mappers |
-| `infrastructure` | adapters: Drizzle repositories, RabbitMQ, Redis, OAuth strategies, JWT |
-| `presentation` | controllers, guards, filters, queue consumers, schedulers |
+| Layer            | Contents                                                                         |
+| ---------------- | -------------------------------------------------------------------------------- |
+| `domain`         | entities and rules, error codes, ports and repository interfaces, config schemas |
+| `application`    | use cases, request and response DTOs, entity → response mappers                  |
+| `infrastructure` | adapters: Drizzle repositories, RabbitMQ, Redis, OAuth strategies, JWT           |
+| `presentation`   | controllers, guards, filters, queue consumers, schedulers                        |
 
 Modules talk to each other only through exported use cases. `src/shared` holds rules used by several modules; `libs` holds reusable infrastructure (bootstrap, config, database, Redis, RabbitMQ, health).
 
