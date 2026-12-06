@@ -1,6 +1,6 @@
 import { HttpMethod } from '@shared/constants';
 
-import type { ApiSpecEndpoint, ApiSpecEndpointResponse } from '../../domain/api-spec-document';
+import type { ApiSpecEndpoint } from '../../domain/api-spec-document';
 import { asNode, asString, type DocumentNode, isExtensionKey } from './document-values';
 import { endpointId } from './endpoint-id';
 import { resolveReferences } from './json-pointer';
@@ -10,6 +10,7 @@ import {
     securityParameters,
 } from './normalize-parameters';
 import { normalizeRequestBody } from './normalize-request-body';
+import { normalizeResponses } from './normalize-responses';
 import type { ResponseOrder } from './spec-source';
 
 const OPERATION_METHODS: ReadonlyMap<string, HttpMethod> = new Map([
@@ -30,25 +31,6 @@ interface OperationContext {
     readonly securitySchemes: DocumentNode | undefined;
     readonly responseOrder: ResponseOrder;
 }
-
-const orderedStatuses = (responses: DocumentNode, order: string[] | undefined): string[] => {
-    const statuses = Object.keys(responses).filter((status) => !isExtensionKey(status));
-    if (!order) {
-        return statuses;
-    }
-    return [
-        ...order.filter((status) => statuses.includes(status)),
-        ...statuses.filter((status) => !order.includes(status)),
-    ];
-};
-
-const toResponses = (value: unknown, order: string[] | undefined): ApiSpecEndpointResponse[] => {
-    const responses = asNode(value) ?? {};
-    return orderedStatuses(responses, order).map((status) => ({
-        status,
-        description: asString(asNode(responses[status])?.['description']) ?? '',
-    }));
-};
 
 const toTags = (value: unknown): string[] =>
     Array.isArray(value) ? value.filter((tag): tag is string => typeof tag === 'string') : [];
@@ -93,7 +75,11 @@ const toEndpoint = (
         ...(operation['deprecated'] === true && { deprecated: true as const }),
         parameters,
         ...(requestBody && { requestBody }),
-        responses: toResponses(operation['responses'], context.responseOrder(context.path, field)),
+        responses: normalizeResponses(
+            operation['responses'],
+            { value: rawOperation?.['responses'], root: context.root },
+            context.responseOrder(context.path, field),
+        ),
     };
 };
 

@@ -15,12 +15,12 @@ const essence = (mediaType: string): string => {
     return type.trim().toLowerCase();
 };
 
-const isJsonMediaType = (mediaType: string): boolean => {
+export const isJsonMediaType = (mediaType: string): boolean => {
     const type = essence(mediaType);
     return type === JSON_MEDIA_TYPE || type.endsWith(JSON_SUFFIX);
 };
 
-const pickContentType = (mediaTypes: string[]): string | undefined => {
+export const pickContentType = (mediaTypes: string[]): string | undefined => {
     const [first] = mediaTypes;
     return (
         mediaTypes.find((type) => essence(type) === JSON_MEDIA_TYPE) ??

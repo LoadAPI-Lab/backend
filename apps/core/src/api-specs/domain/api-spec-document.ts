@@ -49,6 +49,7 @@ export interface ApiSpecRequestBody {
 export interface ApiSpecEndpointResponse {
     readonly status: string;
     readonly description: string;
+    readonly fields?: ApiSpecBodyField[];
 }
 
 export interface ApiSpecEndpoint {
