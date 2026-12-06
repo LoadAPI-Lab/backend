@@ -19,6 +19,21 @@ const resultUrlSchema = z
     .string()
     .describe('URL as entered by the user, secret query parameter values are masked as ***');
 
+const responseSampleSchema = z
+    .object({
+        headers: z
+            .record(z.string(), z.string())
+            .optional()
+            .describe('Allowlisted response headers, lower-case names'),
+        body: z
+            .string()
+            .optional()
+            .describe('First 2 KB of the body as text, absent when empty or binary'),
+        truncated: z.boolean().optional().describe('True when the body was cut at 2 KB'),
+        binary: z.boolean().optional().describe('True when the body is not UTF-8 text'),
+    })
+    .describe('First response received with this status code, request secrets masked as ***');
+
 const loadTestTargetResultSchema = z.object({
     method: z.enum(HTTP_METHODS).describe('HTTP method'),
     url: resultUrlSchema,
@@ -35,6 +50,14 @@ const loadTestTargetResultSchema = z.object({
     errors: countsByKeySchema(
         'Network errors without an HTTP response by kind, absent without them',
     ).optional(),
+    samples: z
+        .record(z.string(), responseSampleSchema)
+        .optional()
+        .describe('Sample response per status code, absent without responses'),
+    errorSamples: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe('Sample error message per network error kind, absent without them'),
 });
 
 export const loadTestResultSchema = z

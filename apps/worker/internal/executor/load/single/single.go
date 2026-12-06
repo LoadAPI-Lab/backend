@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"worker/internal/broker"
 	"worker/internal/job"
+	"worker/internal/sample"
 )
 
 type Executor struct {
@@ -11,6 +12,8 @@ type Executor struct {
 	cfg               Config
 	client            *http.Client
 	snapshotPublisher broker.Publisher
+	scrubber          *sample.Scrubber
+	claims            *sampleClaims
 }
 
 type Config struct {
