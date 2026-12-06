@@ -43,7 +43,7 @@ func (e *Executor) Run(ctx context.Context) (any, error) {
 			continue
 		}
 
-		target := resolveTarget(step.Target, vars)
+		target := applyAuth(resolveTarget(step.Target, vars), e.cfg.Auth, vars)
 
 		start := time.Now()
 		statusCode, respBody, err := e.doRequest(ctx, target)
