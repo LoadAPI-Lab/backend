@@ -13,6 +13,8 @@ import (
 	"worker/internal/executor/load"
 	"worker/internal/httpclient"
 	"worker/internal/metrics"
+	"worker/internal/neterror"
+	"worker/internal/sample"
 	"worker/internal/template"
 
 	"net/http"
@@ -31,6 +33,8 @@ type requestResult struct {
 	serviceTime  time.Duration
 	late         bool
 	err          error
+	sample       *sample.Response
+	errorSample  string
 }
 
 func New(testId string, cfg Config, snapshotPublisher broker.Publisher) *Executor {
@@ -38,6 +42,8 @@ func New(testId string, cfg Config, snapshotPublisher broker.Publisher) *Executo
 		testId:            testId,
 		cfg:               cfg,
 		client:            httpclient.New(),
+		scrubber:          sample.NewScrubber(cfg.Target.URL, cfg.Target.Headers),
+		claims:            newSampleClaims(),
 		snapshotPublisher: snapshotPublisher,
 	}
 }
@@ -105,23 +111,29 @@ func (e *Executor) schedule(ctx context.Context, results chan<- requestResult) {
 func (e *Executor) worker(ctx context.Context, ticks <-chan time.Time, results chan<- requestResult) {
 	for planned := range ticks {
 		sent := time.Now()
-		statusCode, err := e.doRequest(ctx)
+		statusCode, captured, err := e.doRequest(ctx)
 		if ctx.Err() != nil {
 			return
 		}
 		done := time.Now()
 
-		results <- requestResult{
+		result := requestResult{
 			statusCode:   statusCode,
 			responseTime: done.Sub(planned),
 			serviceTime:  done.Sub(sent),
 			late:         sent.Sub(planned) > lateThreshold,
 			err:          err,
+			sample:       captured,
 		}
+		if err != nil && e.claims.error(neterror.Classify(err)) {
+			result.errorSample = e.scrubber.ErrorMessage(err)
+		}
+
+		results <- result
 	}
 }
 
-func (e *Executor) doRequest(ctx context.Context) (int, error) {
+func (e *Executor) doRequest(ctx context.Context) (int, *sample.Response, error) {
 	body := template.Resolve(e.cfg.Target.Body)
 
 	req, err := http.NewRequestWithContext(
@@ -132,7 +144,7 @@ func (e *Executor) doRequest(ctx context.Context) (int, error) {
 	)
 
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 
 	for k, v := range e.cfg.Target.Headers {
@@ -141,15 +153,22 @@ func (e *Executor) doRequest(ctx context.Context) (int, error) {
 
 	resp, err := e.client.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
 
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		return 0, err
+	var captured *sample.Response
+	if e.claims.status(resp.StatusCode) {
+		if captured, err = e.scrubber.Read(resp); err != nil {
+			return 0, nil, err
+		}
 	}
 
-	return resp.StatusCode, nil
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		return 0, nil, err
+	}
+
+	return resp.StatusCode, captured, nil
 }
 
 func (e *Executor) aggregate(ctx context.Context, results <-chan requestResult) load.Result {
@@ -191,6 +210,8 @@ func (e *Executor) snapshot(elapsedSeconds int, s *stats) load.Snapshot {
 		LateCount:    s.late,
 		StatusCodes:  maps.Clone(s.statusCodes),
 		Errors:       maps.Clone(s.errors),
+		Samples:      maps.Clone(s.samples),
+		ErrorSamples: maps.Clone(s.errorSamples),
 	}
 
 	if s.success > 0 {
@@ -226,6 +247,8 @@ func (e *Executor) result(start time.Time, s *stats) load.Result {
 		LateCount:     s.late,
 		StatusCodes:   s.statusCodes,
 		Errors:        s.errors,
+		Samples:       s.samples,
+		ErrorSamples:  s.errorSamples,
 	}
 
 	if total > 0 {
