@@ -1,3 +1,5 @@
+import { type ScenarioAuth, ScenarioAuthKind } from '@shared/scenario';
+
 import {
     AUTHORIZATION_HEADER_NAMES,
     MASKED_VALUE,
@@ -124,6 +126,28 @@ const maskTarget = (target: Target): Target => ({
     ...(target.headers !== undefined && { headers: maskHeaders(target.headers) }),
 });
 
+const maskSecretValue = (value: string): string => {
+    if (value === '' || isPlaceholderOnly(value)) {
+        return value;
+    }
+
+    return MASKED_VALUE;
+};
+
+const maskAuth = (auth: ScenarioAuth): ScenarioAuth => {
+    if (auth.kind === ScenarioAuthKind.BEARER) {
+        return { ...auth, token: maskSecretValue(auth.token) };
+    }
+    if (auth.kind === ScenarioAuthKind.BASIC) {
+        return { ...auth, password: maskSecretValue(auth.password) };
+    }
+    if (auth.kind === ScenarioAuthKind.API_KEY) {
+        return { ...auth, value: maskSecretValue(auth.value) };
+    }
+
+    return { ...auth };
+};
+
 export const maskTestRunConfig = (config: TestRunConfig): TestRunConfig => {
     if ('steps' in config) {
         return {
@@ -134,6 +158,7 @@ export const maskTestRunConfig = (config: TestRunConfig): TestRunConfig => {
                     extract: step.extract.map((rule) => ({ ...rule })),
                 }),
             })),
+            ...(config.auth !== undefined && { auth: maskAuth(config.auth) }),
         };
     }
 

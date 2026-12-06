@@ -165,4 +165,50 @@ describe('maskTestRunConfig', () => {
         expect(masked).toMatchObject({ target: { headers: { Cookie: '***' } } });
         expect(config.target.headers).toMatchObject({ Cookie: COOKIE_SECRET });
     });
+
+    it.each([
+        {
+            name: 'bearer token',
+            auth: { kind: 'bearer', token: BEARER_SECRET },
+            expected: { kind: 'bearer', token: '***' },
+        },
+        {
+            name: 'basic password, keeping the username',
+            auth: { kind: 'basic', username: 'demo', password: RAW_AUTH_SECRET },
+            expected: { kind: 'basic', username: 'demo', password: '***' },
+        },
+        {
+            name: 'API key value, keeping its name and location',
+            auth: { kind: 'apiKey', name: 'X-Api-Key', value: API_KEY_SECRET, location: 'query' },
+            expected: { kind: 'apiKey', name: 'X-Api-Key', value: '***', location: 'query' },
+        },
+        {
+            name: 'nothing when the token is a placeholder',
+            auth: { kind: 'bearer', token: '{{token}}' },
+            expected: { kind: 'bearer', token: '{{token}}' },
+        },
+        {
+            name: 'nothing when auth is none',
+            auth: { kind: 'none' },
+            expected: { kind: 'none' },
+        },
+    ] as { name: string; auth: ScenarioConfig['auth']; expected: unknown }[])(
+        'masks scenario auth: $name',
+        ({ auth, expected }) => {
+            const config: ScenarioConfig = {
+                steps: [{ target: { method: HttpMethod.GET, url: BASE_URL } }],
+                auth,
+            };
+
+            expect(maskTestRunConfig(config)).toMatchObject({ auth: expected });
+        },
+    );
+
+    it('leaves the auth key out when the scenario has no auth', () => {
+        const config: ScenarioConfig = {
+            steps: [{ target: { method: HttpMethod.GET, url: BASE_URL } }],
+        };
+
+        expect(maskTestRunConfig(config)).not.toHaveProperty('auth');
+    });
 });

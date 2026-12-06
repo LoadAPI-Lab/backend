@@ -1,5 +1,5 @@
 import { HTTP_METHODS } from '@shared/constants';
-import { scenarioConfigSchema } from '@shared/scenario';
+import { scenarioAuthResponseSchema, scenarioConfigSchema } from '@shared/scenario';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod/v4';
 
@@ -24,10 +24,7 @@ const scenarioBodyExample = {
                 target: {
                     method: 'POST',
                     url: `${TESTSERVER_URL}/tasks`,
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: 'Bearer {{token}}',
-                    },
+                    headers: { 'Content-Type': 'application/json' },
                     body: '{"title":"task-{{$uuid}}","status":"todo"}',
                 },
                 extract: [{ name: 'taskId', path: 'data.id' }],
@@ -36,10 +33,10 @@ const scenarioBodyExample = {
                 target: {
                     method: 'GET',
                     url: `${TESTSERVER_URL}/tasks/{{taskId}}`,
-                    headers: { Authorization: 'Bearer {{token}}' },
                 },
             },
         ],
+        auth: { kind: 'bearer', token: '{{token}}' },
     },
 };
 
@@ -100,6 +97,7 @@ const scenarioStepResponseSchema = z.object({
 const scenarioConfigResponseSchema = z
     .object({
         steps: z.array(scenarioStepResponseSchema).describe('Scenario steps in execution order'),
+        auth: scenarioAuthResponseSchema.optional(),
     })
     .describe('Stored scenario config, returned unmasked to its owner');
 
