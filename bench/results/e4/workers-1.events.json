@@ -1,0 +1,45 @@
+[
+  {
+    "testId": "e4-workers-1-1-1796146451",
+    "testType": "single",
+    "eventType": "started",
+    "timestamp": "2026-12-01T17:34:11.562Z"
+  },
+  {
+    "testId": "e4-workers-1-1-1796146451",
+    "testType": "single",
+    "eventType": "finished",
+    "status": "COMPLETED",
+    "result": {
+      "durationMs": 60000,
+      "targetRps": 1000,
+      "avgRps": 1000,
+      "targets": [
+        {
+          "method": "GET",
+          "url": "http://testserver:8080/fixed?delay=10ms&size=1024",
+          "totalRequests": 60000,
+          "successCount": 60000,
+          "errorCount": 0,
+          "errorRate": 0,
+          "lateCount": 0,
+          "responseTime": {
+            "p50Ms": 10.917803,
+            "p95Ms": 11.538397,
+            "p99Ms": 11.901608
+          },
+          "serviceTime": {
+            "p50Ms": 10.364671,
+            "p95Ms": 10.895151,
+            "p99Ms": 11.109174
+          },
+          "statusCodes": {
+            "200": 60000
+          }
+        }
+      ]
+    },
+    "startedAt": "2026-12-01T17:34:11.562Z",
+    "finishedAt": "2026-12-01T17:35:11.584Z"
+  }
+]

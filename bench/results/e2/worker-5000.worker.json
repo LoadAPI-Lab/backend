@@ -1,0 +1,37 @@
+{
+  "testId": "bench-worker-1796234784",
+  "testType": "single",
+  "eventType": "finished",
+  "status": "COMPLETED",
+  "result": {
+    "durationMs": 60000,
+    "targetRps": 5000,
+    "avgRps": 5000,
+    "targets": [
+      {
+        "method": "GET",
+        "url": "http://testserver:8080/fixed?delay=10ms&size=1024",
+        "totalRequests": 300000,
+        "successCount": 300000,
+        "errorCount": 0,
+        "errorRate": 0,
+        "lateCount": 48,
+        "responseTime": {
+          "p50Ms": 11.100943,
+          "p95Ms": 12.292934,
+          "p99Ms": 14.670182
+        },
+        "serviceTime": {
+          "p50Ms": 10.383545,
+          "p95Ms": 11.393986,
+          "p99Ms": 14.011801
+        },
+        "statusCodes": {
+          "200": 300000
+        }
+      }
+    ]
+  },
+  "startedAt": "2026-12-02T18:06:25.173Z",
+  "finishedAt": "2026-12-02T18:07:25.235Z"
+}

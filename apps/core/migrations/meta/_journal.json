@@ -1,0 +1,76 @@
+{
+    "version": "7",
+    "dialect": "postgresql",
+    "entries": [
+        {
+            "idx": 0,
+            "version": "7",
+            "when": 1793368424365,
+            "tag": "0000_test_runs",
+            "breakpoints": false
+        },
+        {
+            "idx": 1,
+            "version": "7",
+            "when": 1793542248411,
+            "tag": "0001_test_runs_created_at_idx",
+            "breakpoints": false
+        },
+        {
+            "idx": 2,
+            "version": "7",
+            "when": 1793806637892,
+            "tag": "0002_users",
+            "breakpoints": false
+        },
+        {
+            "idx": 3,
+            "version": "7",
+            "when": 1793808533548,
+            "tag": "0003_auth",
+            "breakpoints": false
+        },
+        {
+            "idx": 4,
+            "version": "7",
+            "when": 1793975889099,
+            "tag": "0004_test_runs_user_id",
+            "breakpoints": false
+        },
+        {
+            "idx": 5,
+            "version": "7",
+            "when": 1793977997296,
+            "tag": "0005_api_specs",
+            "breakpoints": false
+        },
+        {
+            "idx": 6,
+            "version": "7",
+            "when": 1794160940699,
+            "tag": "0006_test_runs_config_hash",
+            "breakpoints": false
+        },
+        {
+            "idx": 7,
+            "version": "7",
+            "when": 1794163702708,
+            "tag": "0007_test_runs_idempotency_key",
+            "breakpoints": false
+        },
+        {
+            "idx": 8,
+            "version": "7",
+            "when": 1794513060969,
+            "tag": "0008_scenarios",
+            "breakpoints": false
+        },
+        {
+            "idx": 9,
+            "version": "7",
+            "when": 1794829339922,
+            "tag": "0009_test_runs_scenario_id",
+            "breakpoints": false
+        }
+    ]
+}

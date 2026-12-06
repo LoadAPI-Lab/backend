@@ -1,0 +1,19 @@
+maxWorkers,metric,n,mean,stdev
+10000,responseTimeMs p50,5,11.114,0.008
+50,responseTimeMs p50,5,11.088,0.014
+10000,responseTimeMs p95,5,3578.999,20.102
+50,responseTimeMs p95,5,3843.286,6.295
+10000,responseTimeMs p99,5,4770.732,10.355
+50,responseTimeMs p99,5,4784.23,6.972
+10000,latencyMs (service time) p50,5,10.468,0.007
+50,latencyMs (service time) p50,5,10.38,0.006
+10000,latencyMs (service time) p95,5,3578.265,19.66
+50,latencyMs (service time) p95,5,11.05,0.034
+10000,latencyMs (service time) p99,5,4770.067,10.494
+50,latencyMs (service time) p99,5,11.491,0.066
+10000,lateCount,5,86,20.359
+50,lateCount,5,11608.6,5.413
+10000,actualRps,5,1000,0
+50,actualRps,5,1000,0
+10000,min server.perSecond,5,995.8,6.099
+50,min server.perSecond,5,0,0

@@ -1,0 +1,40 @@
+generator,metric,n,mean,stdev
+worker,actualRps,5,1000,0
+k6,actualRps,5,1000.02,0.007
+vegeta,actualRps,5,1000,0
+worker,server.windowRps,5,1000.007,0.009
+k6,server.windowRps,5,1000.007,0.009
+vegeta,server.windowRps,5,1000.003,0.008
+worker,server.totalRequests,5,60000,0
+k6,server.totalRequests,5,60001.2,0.447
+vegeta,server.totalRequests,5,60000,0
+worker,latencyMs p50,5,10.357,0.004
+k6,latencyMs p50,5,10.682,0.192
+vegeta,latencyMs p50,5,10.464,0.007
+worker,latencyMs p95,5,10.885,0.01
+k6,latencyMs p95,5,11.216,0.003
+vegeta,latencyMs p95,5,10.868,0.014
+worker,latencyMs p99,5,11.11,0.005
+k6,latencyMs p99,5,11.402,0.015
+vegeta,latencyMs p99,5,11.185,0.006
+worker,errorRate,5,0,0
+k6,errorRate,5,0,0
+vegeta,errorRate,5,0,0
+worker,cpu.attackMsPerRequest,5,0.087,0
+k6,cpu.attackMsPerRequest,5,0.176,0
+vegeta,cpu.attackMsPerRequest,5,0.101,0.001
+worker,cpu.msPerRequest,5,0.087,0
+k6,cpu.msPerRequest,5,0.176,0
+vegeta,cpu.msPerRequest,5,0.105,0.001
+worker,memoryPeakMiB,5,7.73,0.088
+k6,memoryPeakMiB,5,47.749,0.85
+vegeta,memoryPeakMiB,5,18.409,0.177
+worker,server.cpuUsageSeconds,5,7.595,0.028
+k6,server.cpuUsageSeconds,5,10.164,0.068
+vegeta,server.cpuUsageSeconds,5,7.707,0.049
+worker,"droppedIterations (k6, mean)",0,,
+k6,"droppedIterations (k6, mean)",5,0,
+vegeta,"droppedIterations (k6, mean)",0,,
+worker,"lateCount (worker, mean)",5,0,
+k6,"lateCount (worker, mean)",0,,
+vegeta,"lateCount (worker, mean)",0,,

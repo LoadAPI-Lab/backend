@@ -1,0 +1,103 @@
+# ---------- core  ----------
+core:
+  - changed-files:
+      - all-globs-to-any-file:
+          - 'apps/core/**'
+          - '!apps/core/**/*.spec.ts'
+          - '!apps/core/test/**'
+
+core/libs:
+  - changed-files:
+      - all-globs-to-any-file:
+          - 'apps/core/libs/**'
+          - '!apps/core/libs/database/**'
+
+core/db:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/core/migrations/**'
+          - 'apps/core/drizzle.config.ts'
+          - 'apps/core/libs/database/**/*'
+          - 'apps/core/src/shared/entities/**/*'
+
+core/auth:
+  - changed-files:
+      - any-glob-to-any-file: 'apps/core/src/auth/**'
+
+core/users:
+  - changed-files:
+      - any-glob-to-any-file: 'apps/core/src/users/**'
+
+core/test-runs:
+  - changed-files:
+      - any-glob-to-any-file: 'apps/core/src/test-runs/**'
+
+
+# ---------- worker ----------
+worker:
+  - changed-files:
+      - all-globs-to-any-file:
+          - 'apps/worker/**'
+          - '!apps/worker/**/*_test.go'
+
+worker/engine:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/worker/internal/executor/**'
+          - 'apps/worker/internal/httpclient/**'
+
+worker/metrics:
+  - changed-files:
+      - any-glob-to-any-file: 'apps/worker/internal/metrics/**'
+
+worker/templating:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/worker/internal/template/**'
+          - 'apps/worker/internal/extractor/**'
+
+worker/transport:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/worker/cmd/**'
+          - 'apps/worker/internal/adapter/**'
+          - 'apps/worker/internal/broker/**'
+
+# ---------- test server ----------
+testserver:
+  - changed-files:
+      - all-globs-to-any-file:
+          - 'apps/testserver/**'
+          - '!apps/testserver/**/*_test.go'
+
+# ---------- shared ----------
+test:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/core/**/*.spec.ts'
+          - 'apps/core/test/**'
+          - 'apps/worker/**/*_test.go'
+
+deps:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/package.json'
+          - '**/pnpm-lock.yaml'
+          - 'apps/worker/go.mod'
+          - 'apps/worker/go.sum'
+
+devops:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/**'
+          - 'infra/**'
+          - '**/Dockerfile*'
+          - '**/.dockerignore'
+
+bench:
+  - changed-files:
+      - any-glob-to-any-file: [ 'bench/**', 'LICENSE' ]
+
+docs:
+  - changed-files:
+      - any-glob-to-any-file: [ '**/*.md', 'LICENSE' ]

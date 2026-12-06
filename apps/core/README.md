@@ -1,124 +1,63 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Core
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Control plane of LoadAPI: REST API, OAuth sign-in, test lifecycle, history, scenarios, OpenAPI import, single requests and the SSE metrics stream. NestJS on Fastify, PostgreSQL with Drizzle ORM, RabbitMQ, Redis.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Run outside Docker
 
-## Description
-
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
+The infrastructure (PostgreSQL, Redis, RabbitMQ) still runs in Docker; stop the `core` container so the ports and the event queue are not shared. Requires Node.js 24 and pnpm 11.
 
 ```bash
-$ pnpm install
+docker compose -f infra/docker-compose.yml up -d postgres redis rabbitmq
+docker compose -f infra/docker-compose.yml stop core
+
+cd apps/core
+cp .env.example .env
+pnpm install
+pnpm db:migrate
+pnpm start:dev
 ```
 
-## Compile and run the project
+Usernames and passwords in `apps/core/.env` must match `infra/.env`. OAuth keys and the frontend origin are configured as described in [infra/README.md](../../infra/README.md).
+
+- API: http://localhost:3001/v1
+- Swagger UI: http://localhost:3001/docs, OpenAPI JSON: http://localhost:3001/docs/json
+- Health: http://localhost:3001/health
+
+## Scripts
 
 ```bash
-# development
-$ pnpm run start
-
-# watch mode
-$ pnpm run start:dev
-
-# production mode
-$ pnpm run start:prod
+pnpm start:dev      # watch mode
+pnpm build          # compile
+pnpm start:prod     # run the compiled build
+pnpm db:generate    # generate a migration from schema changes
+pnpm db:migrate     # apply migrations
+pnpm test           # unit tests (Vitest)
+pnpm lint           # oxlint
+pnpm format:check   # oxfmt
+pnpm exec tsc --noEmit
 ```
 
-## Run tests
+Tests do not need a `.env` file.
 
-```bash
-# unit tests
-$ pnpm run test
+## Structure
 
-# e2e tests
-$ pnpm run test:e2e
+Each module (`auth`, `users`, `test-runs`, `api-specs`, `requests`, `scenarios`) has four layers:
 
-# test coverage
-$ pnpm run test:cov
-```
+| Layer            | Contents                                                                         |
+| ---------------- | -------------------------------------------------------------------------------- |
+| `domain`         | entities and rules, error codes, ports and repository interfaces, config schemas |
+| `application`    | use cases, request and response DTOs, entity → response mappers                  |
+| `infrastructure` | adapters: Drizzle repositories, RabbitMQ, Redis, OAuth strategies, JWT           |
+| `presentation`   | controllers, guards, filters, queue consumers, schedulers                        |
 
-## Deployment
+Modules talk to each other only through exported use cases. `src/shared` holds rules used by several modules; `libs` holds reusable infrastructure (bootstrap, config, database, Redis, RabbitMQ, health).
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+## Test lifecycle
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+1. `POST /v1/test-runs` checks the optional `Idempotency-Key`, the concurrent test limit (`MAX_CONCURRENT_TESTS`, `503` when reached), stores the test as `PENDING` and publishes the job to `test_jobs`.
+2. A worker publishes `started` (`RUNNING`) and `finished` (`COMPLETED`, `FAILED` or `STOPPED` with the result) to `test_results`. Core acknowledges an event only after it is written to the database; state changes are conditional updates, so a late event never overwrites a final state.
+3. A watchdog marks tests as `FAILED` when no worker picks them up in time or the result does not arrive.
+4. `GET /v1/test-runs/:id/metrics` streams the snapshot history from Redis, then live snapshots, then the final state.
+5. `POST /v1/test-runs/:id/stop` sets a stop flag in Redis and publishes a stop command.
 
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project:
-
-```bash
-$ pnpm install @nestjs/observe
-```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/overview) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Message formats are in [docs/contracts.md](../../docs/contracts.md).

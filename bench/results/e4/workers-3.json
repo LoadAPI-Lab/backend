@@ -1,0 +1,131 @@
+{
+  "workers": 3,
+  "targetRpsPerTest": 1000,
+  "durationSeconds": 60,
+  "url": "http://testserver:8080/fixed?delay=10ms&size=1024",
+  "tests": [
+    {
+      "testId": "e4-workers-3-1-1796146588",
+      "status": "COMPLETED",
+      "totalRequests": 60000,
+      "errors": 0,
+      "lateCount": 0,
+      "serviceTimeMs": {
+        "p50": 10.307,
+        "p95": 11.157,
+        "p99": 11.27
+      },
+      "responseTimeMs": {
+        "p50": 10.973,
+        "p95": 11.89,
+        "p99": 12.148
+      }
+    },
+    {
+      "testId": "e4-workers-3-2-1796146588",
+      "status": "COMPLETED",
+      "totalRequests": 60000,
+      "errors": 0,
+      "lateCount": 0,
+      "serviceTimeMs": {
+        "p50": 10.31,
+        "p95": 11.16,
+        "p99": 11.272
+      },
+      "responseTimeMs": {
+        "p50": 10.982,
+        "p95": 11.893,
+        "p99": 12.154
+      }
+    },
+    {
+      "testId": "e4-workers-3-3-1796146588",
+      "status": "COMPLETED",
+      "totalRequests": 60000,
+      "errors": 0,
+      "lateCount": 0,
+      "serviceTimeMs": {
+        "p50": 10.305,
+        "p95": 11.154,
+        "p99": 11.274
+      },
+      "responseTimeMs": {
+        "p50": 10.975,
+        "p95": 11.914,
+        "p99": 12.16
+      }
+    }
+  ],
+  "totalRequests": 180000,
+  "server": {
+    "totalRequests": 180000,
+    "perSecond": [
+      1088,
+      3002,
+      2998,
+      3001,
+      3001,
+      3000,
+      3000,
+      2999,
+      3001,
+      2999,
+      3001,
+      2999,
+      2999,
+      3002,
+      3001,
+      2998,
+      3002,
+      2997,
+      3000,
+      3003,
+      2998,
+      3001,
+      2999,
+      3000,
+      3001,
+      2998,
+      3002,
+      3001,
+      2998,
+      3002,
+      2999,
+      2998,
+      3001,
+      3002,
+      3000,
+      2998,
+      3000,
+      3001,
+      3000,
+      2999,
+      3000,
+      3000,
+      3001,
+      3001,
+      3000,
+      3000,
+      2999,
+      2999,
+      3002,
+      2999,
+      3000,
+      3001,
+      2998,
+      3002,
+      2999,
+      2999,
+      3002,
+      2999,
+      2998,
+      3000,
+      1912,
+      0,
+      0
+    ],
+    "windowRps": 3000.0
+  },
+  "rabbitmqCpuSeconds": 6.489703,
+  "redisCpuSeconds": 0.671951
+}
