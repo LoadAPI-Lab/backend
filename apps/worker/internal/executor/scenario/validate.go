@@ -2,7 +2,9 @@ package scenario
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"worker/internal/template"
 )
 
 func (c Config) Validate() error {
@@ -28,6 +30,22 @@ func (c Config) Validate() error {
 			}
 			extracted[rule.Name] = ""
 		}
+	}
+
+	if err := c.Auth.Validate(); err != nil {
+		return fmt.Errorf("auth: %w", err)
+	}
+
+	var missingInAuth []string
+	for _, text := range c.Auth.texts() {
+		for _, name := range template.VariableNames(text) {
+			if _, ok := extracted[name]; !ok && !slices.Contains(missingInAuth, name) {
+				missingInAuth = append(missingInAuth, name)
+			}
+		}
+	}
+	if len(missingInAuth) > 0 {
+		return fmt.Errorf("auth uses variables that no step extracts: %s", strings.Join(missingInAuth, ", "))
 	}
 
 	return nil

@@ -1,8 +1,9 @@
 import { httpRequestSchema } from '@shared/http-request';
 import { z } from 'zod/v4';
 
+import { scenarioAuthSchema } from './scenario-auth.schema';
 import { MAX_SCENARIO_STEPS } from './scenario-limits';
-import { missingVariablesByStep } from './scenario-variables';
+import { missingAuthVariables, missingVariablesByStep } from './scenario-variables';
 
 const MIN_SCENARIO_STEPS = 1;
 const MIN_EXTRACT_PATH_LENGTH = 1;
@@ -24,6 +25,7 @@ export const scenarioConfigSchema = z
             .array(stepSchema)
             .min(MIN_SCENARIO_STEPS, 'scenario has no steps')
             .max(MAX_SCENARIO_STEPS, `scenario cannot have more than ${MAX_SCENARIO_STEPS} steps`),
+        auth: scenarioAuthSchema.optional(),
     })
     .superRefine((config, ctx) => {
         missingVariablesByStep(config.steps).forEach((missing, index) => {
@@ -36,6 +38,15 @@ export const scenarioConfigSchema = z
                 });
             }
         });
+
+        const missingInAuth = missingAuthVariables(config.auth, config.steps);
+        if (missingInAuth.length) {
+            ctx.addIssue({
+                code: 'custom',
+                message: `auth uses variables that no step extracts: ${missingInAuth.join(', ')}`,
+                path: ['auth'],
+            });
+        }
     });
 
 export type ScenarioConfig = z.infer<typeof scenarioConfigSchema>;

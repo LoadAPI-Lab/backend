@@ -37,7 +37,7 @@ Environment variables, read once at startup; an invalid value or an unreachable 
 
 The roles communicate only through channels. After the planned duration no new requests are scheduled and requests in flight are drained up to the request timeout. A stop command cancels the test context; the partial result is still published. Idle connections are closed after each test.
 
-Scenarios run steps sequentially with one HTTP client, extract values from JSON responses and substitute them into later steps. A step whose variables are missing is skipped without being sent.
+Scenarios run steps sequentially with one HTTP client, extract values from JSON responses and substitute them into later steps. A step whose variables are missing is skipped without being sent. An optional `config.auth` (bearer, basic or API key) is added to every step unless the step sets that header or query parameter itself; while its variables are not extracted yet, steps are sent without it.
 
 Outbound connections are checked after DNS resolution, so a host name that resolves to a private address is blocked as well.
 
