@@ -3,6 +3,7 @@ package load
 import (
 	"time"
 	"worker/internal/neterror"
+	"worker/internal/sample"
 )
 
 type Snapshot struct {
@@ -15,15 +16,17 @@ type Snapshot struct {
 }
 
 type RouteSnapshot struct {
-	Method       string                    `json:"method"`
-	URL          string                    `json:"url"`
-	SuccessCount int                       `json:"successCount"`
-	ErrorCount   int                       `json:"errorCount"`
-	LateCount    int                       `json:"lateCount"`
-	ResponseTime *Percentiles              `json:"responseTime,omitempty"`
-	ServiceTime  *Percentiles              `json:"serviceTime,omitempty"`
-	StatusCodes  map[int]int               `json:"statusCodes,omitempty"`
-	Errors       map[neterror.Category]int `json:"errors,omitempty"`
+	Method       string                       `json:"method"`
+	URL          string                       `json:"url"`
+	SuccessCount int                          `json:"successCount"`
+	ErrorCount   int                          `json:"errorCount"`
+	LateCount    int                          `json:"lateCount"`
+	ResponseTime *Percentiles                 `json:"responseTime,omitempty"`
+	ServiceTime  *Percentiles                 `json:"serviceTime,omitempty"`
+	StatusCodes  map[int]int                  `json:"statusCodes,omitempty"`
+	Errors       map[neterror.Category]int    `json:"errors,omitempty"`
+	Samples      map[int]*sample.Response     `json:"samples,omitempty"`
+	ErrorSamples map[neterror.Category]string `json:"errorSamples,omitempty"`
 }
 
 type Percentiles struct {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -177,7 +178,48 @@ func TestRunCountsNetworkErrors(t *testing.T) {
 	if len(route.StatusCodes) != 0 {
 		t.Errorf("StatusCodes = %v, want none", route.StatusCodes)
 	}
+	if message := route.ErrorSamples[neterror.ConnectionRefused]; !strings.Contains(message, "connection refused") {
+		t.Errorf("ErrorSamples = %v, want a connection refused message", route.ErrorSamples)
+	}
 	if route.ResponseTime != nil {
 		t.Errorf("ResponseTime = %+v, want nil: no successful responses", route.ResponseTime)
+	}
+}
+
+func TestRunCapturesOneSamplePerStatusCode(t *testing.T) {
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if requests.Add(1)%2 == 0 {
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"error":"not found"}`))
+			return
+		}
+		w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(server.Close)
+
+	cfg := Config{
+		Target:          job.Target{Method: http.MethodGet, URL: server.URL},
+		TargetRPS:       10,
+		DurationSeconds: 2,
+	}
+
+	route, publisher := runSingle(t, context.Background(), cfg)
+
+	if len(route.Samples) != 2 {
+		t.Fatalf("Samples = %v, want one per status code", route.Samples)
+	}
+	notFound := route.Samples[http.StatusNotFound]
+	if notFound == nil || notFound.Body != `{"error":"not found"}` || notFound.Headers["content-type"] != "application/json" {
+		t.Errorf("Samples[404] = %+v", notFound)
+	}
+
+	published := 0
+	for _, snapshot := range publisher.snapshots {
+		published += len(snapshot.Routes[0].Samples)
+	}
+	if published != 2 {
+		t.Errorf("snapshots carry %d samples, want each code once", published)
 	}
 }

@@ -109,6 +109,10 @@ const requestBodySchema = z.object({
 const responseSchema = z.object({
     status: z.string().describe('Status code or "default"'),
     description: z.string().describe('Response description'),
+    fields: z
+        .array(bodyFieldSchema)
+        .optional()
+        .describe('Leaf fields of a 2xx JSON response body, present when there is at least one'),
 });
 
 const endpointSchema = z.object({

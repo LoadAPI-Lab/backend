@@ -61,6 +61,11 @@ const targetMetrics = {
     serviceTime: { p50Ms: 22.5, p95Ms: 186.7, p99Ms: 431.9 },
     statusCodes: { '201': 29_100, '500': 690 },
     errors: { timeout: 80 },
+    samples: {
+        '201': { headers: { 'content-type': 'application/json' }, body: '{"id":1}' },
+        '500': { body: 'x'.repeat(2048), truncated: true },
+    },
+    errorSamples: { timeout: 'context deadline exceeded' },
 };
 
 const singleResult = {

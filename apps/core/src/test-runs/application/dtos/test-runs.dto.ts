@@ -1,5 +1,5 @@
 import { HTTP_METHODS } from '@shared/constants';
-import { scenarioConfigSchema } from '@shared/scenario';
+import { scenarioAuthResponseSchema, scenarioConfigSchema } from '@shared/scenario';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod/v4';
 
@@ -129,6 +129,7 @@ const scenarioStepResponseSchema = z.object({
 const scenarioConfigResponseSchema = z
     .object({
         steps: z.array(scenarioStepResponseSchema).describe('Scenario steps in execution order'),
+        auth: scenarioAuthResponseSchema.optional(),
     })
     .describe('Scenario test config');
 
@@ -137,7 +138,8 @@ const testRunConfigResponseSchema = z
     .describe(
         'Stored test config. Its shape follows `type`. Secret values are masked: ' +
             'secret header values become *** (Authorization keeps its scheme, e.g. "Bearer ***") ' +
-            'and secret URL query parameter values become ***. Template placeholders such as ' +
+            'and secret URL query parameter values become ***. Scenario auth secrets (bearer token, ' +
+            'basic password, API key value) become ***. Template placeholders such as ' +
             '{{accessToken}} are kept. Bodies are returned as stored',
     );
 

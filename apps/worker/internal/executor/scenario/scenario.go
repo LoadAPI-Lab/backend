@@ -40,6 +40,7 @@ type ExtractRule struct {
 
 type Config struct {
 	Steps []Step `json:"steps"`
+	Auth  *Auth  `json:"auth,omitempty"`
 }
 
 type Summary struct {
